@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import PanelOffline from "../offline/PanelOffline";
@@ -8,15 +8,24 @@ interface Props {
 }
 
 export default function Layout({ children }: Props) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   return (
-    <div className="layout">
-      <Sidebar />
+    <div className={`layout ${sidebarOpen ? "sidebar-open" : ""}`}>
+      <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
+      {sidebarOpen && (
+        <button
+          className="sidebar-backdrop"
+          aria-label="Cerrar menú"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
       <div className="layout-main">
-        <Header />
-        <div className="layout-content">
+        <Header onMenuClick={() => setSidebarOpen(true)} />
+        <main className="layout-content">
           <PanelOffline />
           {children}
-        </div>
+        </main>
       </div>
     </div>
   );

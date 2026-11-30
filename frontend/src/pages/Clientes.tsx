@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Layout from "../layout/Layout";
 import api from "../api/axios";
+import "../styles/management.css";
 
 interface Cliente {
   id: number;
@@ -60,9 +61,9 @@ export default function Clientes() {
       </div>
 
       <div className="card">
-        <div className="card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="card-header card-header-actions">
           <h3 className="card-title">Lista de clientes</h3>
-          <div style={{ display: "flex", gap: "10px" }}>
+          <div className="toolbar">
             <input
               className="search-input"
               placeholder="Buscar cliente..."
@@ -73,44 +74,44 @@ export default function Clientes() {
           </div>
         </div>
 
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Nombre</th>
-              <th>Teléfono</th>
-              <th>Email</th>
-              <th>RFC</th>
-              <th>Estado</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtrados.map((c) => (
-              <tr key={c.id}>
-                <td>{c.nombre}</td>
-                <td>{c.telefono || "—"}</td>
-                <td>{c.email || "—"}</td>
-                <td><code>{c.rfc || "—"}</code></td>
-                <td>
-                  <span className={c.activo ? "badge badge-success" : "badge badge-danger"}>
-                    {c.activo ? "Activo" : "Inactivo"}
-                  </span>
-                </td>
-                <td>
-                  <div style={{ display: "flex", gap: "6px" }}>
-                    <button className="btn-sm" onClick={() => abrirEditar(c)}>Editar</button>
-                    <button className="btn-sm btn-danger" onClick={() => eliminar(c.id)}>Eliminar</button>
-                  </div>
-                </td>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Nombre</th>
+                <th>Teléfono</th>
+                <th>Email</th>
+                <th>RFC</th>
+                <th>Estado</th>
+                <th>Acciones</th>
               </tr>
-            ))}
-            {filtrados.length === 0 && (
-              <tr><td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: "32px" }}>
-                No hay clientes
-              </td></tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filtrados.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.nombre}</td>
+                  <td>{c.telefono || "—"}</td>
+                  <td>{c.email || "—"}</td>
+                  <td><code>{c.rfc || "—"}</code></td>
+                  <td>
+                    <span className={c.activo ? "badge badge-success" : "badge badge-danger"}>
+                      {c.activo ? "Activo" : "Inactivo"}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="table-actions">
+                      <button className="btn-sm" onClick={() => abrirEditar(c)}>Editar</button>
+                      <button className="btn-sm btn-danger" onClick={() => eliminar(c.id)}>Eliminar</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filtrados.length === 0 && (
+                <tr><td colSpan={6} className="empty-state">No hay clientes</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {modal && (

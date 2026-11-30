@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
 import Layout from "../layout/Layout";
 import api from "../api/axios";
+import "../styles/management.css";
 
 interface ProductoVendido {
   nombreProducto: string;
@@ -48,8 +51,6 @@ export default function Reportes() {
 
   useEffect(() => { cargar(); }, []);
 
-  const imprimirReporte = () => window.print();
-
   const exportarCSV = () => {
     if (!reporte) return;
     const filas = [
@@ -71,6 +72,102 @@ export default function Reportes() {
     URL.revokeObjectURL(url);
   };
 
+  const exportarPDF = () => {
+    if (!reporte) return;
+
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const margen = 14;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+
+    pdf.setFillColor(15, 23, 42);
+    pdf.rect(0, 0, pageWidth, 34, "F");
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(18);
+    pdf.text("Mi Tiendita", margen, 14);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(10);
+    pdf.text("Reporte de ventas", margen, 23);
+    pdf.text(periodoLabel(), pageWidth - margen, 23, { align: "right" });
+
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(11);
+    pdf.text("RESUMEN", margen, 44);
+
+    const resumen = [
+      ["Total vendido", `$${reporte.totalVentas.toFixed(2)}`],
+      ["Número de ventas", String(reporte.cantidadVentas)],
+      ["Promedio por venta", `$${reporte.promedioVenta.toFixed(2)}`],
+    ];
+    autoTable(pdf, {
+      startY: 48,
+      head: [["Concepto", "Valor"]],
+      body: resumen,
+      theme: "grid",
+      headStyles: { fillColor: [79, 70, 229], textColor: 255, fontStyle: "bold" },
+      styles: { fontSize: 10, cellPadding: 3 },
+      columnStyles: { 0: { cellWidth: 120 }, 1: { halign: "right" } },
+      margin: { left: margen, right: margen },
+    });
+
+    if (reporte.ventasPorDia?.length) {
+      const ultimaY = (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(11);
+      pdf.text("VENTAS POR DÍA", margen, ultimaY + 12);
+      autoTable(pdf, {
+        startY: ultimaY + 16,
+        head: [["Fecha", "Ventas", "Total"]],
+        body: reporte.ventasPorDia.map((venta) => [
+          new Date(venta.fecha + "T00:00:00").toLocaleDateString("es-MX", {
+            day: "2-digit", month: "short", year: "numeric",
+          }),
+          String(venta.cantidadVentas),
+          `$${venta.totalVentas.toFixed(2)}`,
+        ]),
+        theme: "striped",
+        headStyles: { fillColor: [79, 70, 229], textColor: 255 },
+        styles: { fontSize: 9, cellPadding: 2.5 },
+        columnStyles: { 1: { halign: "center" }, 2: { halign: "right" } },
+        margin: { left: margen, right: margen },
+      });
+    }
+
+    if (reporte.productosMasVendidos?.length) {
+      const ultimaY = (pdf as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(11);
+      pdf.text("PRODUCTOS MÁS VENDIDOS", margen, ultimaY + 12);
+      autoTable(pdf, {
+        startY: ultimaY + 16,
+        head: [["#", "Producto", "Cantidad", "Total"]],
+        body: reporte.productosMasVendidos.map((producto, index) => [
+          String(index + 1), producto.nombreProducto,
+          String(producto.cantidadVendida), `$${producto.totalGenerado.toFixed(2)}`,
+        ]),
+        theme: "striped",
+        headStyles: { fillColor: [79, 70, 229], textColor: 255 },
+        styles: { fontSize: 9, cellPadding: 2.5 },
+        columnStyles: { 0: { halign: "center", cellWidth: 12 }, 2: { halign: "right" }, 3: { halign: "right" } },
+        margin: { left: margen, right: margen },
+      });
+    }
+
+    const totalPages = pdf.getNumberOfPages();
+    for (let page = 1; page <= totalPages; page++) {
+      pdf.setPage(page);
+      pdf.setDrawColor(226, 232, 240);
+      pdf.line(margen, 282, pageWidth - margen, 282);
+      pdf.setTextColor(100, 116, 139);
+      pdf.setFontSize(8);
+      pdf.text("Mi Tiendita · Reporte generado automáticamente", margen, 287);
+      pdf.text(`Página ${page} de ${totalPages}`, pageWidth - margen, 287, { align: "right" });
+    }
+
+    pdf.save(`reporte_tienda_${inicio}_${fin}.pdf`);
+  };
+
   const periodoLabel = () => {
     const i = new Date(inicio + "T00:00:00").toLocaleDateString("es-MX", { day: "2-digit", month: "long", year: "numeric" });
     const f = new Date(fin + "T00:00:00").toLocaleDateString("es-MX", { day: "2-digit", month: "long", year: "numeric" });
@@ -79,15 +176,15 @@ export default function Reportes() {
 
   return (
     <Layout>
-      <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
+      <div className="page-header report-header">
+        <div className="report-header-copy">
           <h1 className="page-title">Reportes</h1>
           <p className="page-sub">Análisis de ventas e inventario</p>
         </div>
         {reporte && reporte.cantidadVentas > 0 && (
-          <div style={{ display: "flex", gap: "10px" }} className="no-print">
+          <div className="report-actions no-print">
             <button className="btn-secondary" onClick={exportarCSV}>📥 Exportar CSV</button>
-            <button className="btn-primary" onClick={imprimirReporte}>🖨️ Imprimir</button>
+            <button className="btn-success" onClick={exportarPDF}>📄 Exportar PDF</button>
           </div>
         )}
       </div>

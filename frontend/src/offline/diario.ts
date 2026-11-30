@@ -2,7 +2,14 @@ import axios from "axios";
 import api from "../api/axios";
 
 export interface Articulo {
-  id: number; codigo: string; nombre: string; precioVenta: number; stock: number;
+  id: number;
+  codigo: string;
+  nombre: string;
+  precioVenta: number;
+  stock: number;
+  promocionTipo?: "PORCENTAJE" | "MONTO_FIJO" | "DOS_X_UNO";
+  promocionValor?: number;
+  promocionNombre?: string;
 }
 export interface Sesion {
   id: string; dispositivo: string; usuario: number; turno: number; folioTurno: string;
@@ -108,7 +115,16 @@ export async function preparar() {
     store.put(id, "dispositivo");
     return id;
   });
-  const response = await api.post<Sesion>("/offline/preparar", { dispositivo }, { timeout: 15000 });
+  let response;
+  try {
+    response = await api.post<Sesion>("/offline/preparar", { dispositivo }, { timeout: 15000 });
+  } catch (error) {
+    if (axios.isAxiosError<{ error?: string }>(error) && error.response) {
+      throw new Error(error.response.data?.error
+        || `El servidor rechazó la preparación (${error.response.status}).`);
+    }
+    throw error;
+  }
   if (response.data.usuario !== usuarioActual()) throw new Error("La sesión cambió durante la preparación.");
   await modificar((actual, store) => {
     if (actual && (!actual.sesion.cerrada || pendientes(actual).length)) {
@@ -143,7 +159,18 @@ export async function registrar(tipo: Tipo, monto: number, descripcion: string,
         const producto = sesion.productos.find(p => p.id === linea.idProducto);
         if (!producto || !Number.isSafeInteger(linea.cantidad) || linea.cantidad <= 0
             || linea.cantidad > producto.stock) throw new Error("Existencia local insuficiente.");
-        centavos += Math.round(producto.precioVenta * 100) * linea.cantidad;
+        const precioCentavos = Math.round(producto.precioVenta * 100);
+        let descuentoCentavos = 0;
+        if (producto.promocionTipo === "PORCENTAJE") {
+          const descuentoUnitario = Math.round(precioCentavos * Number(producto.promocionValor || 0) / 100);
+          descuentoCentavos = descuentoUnitario * linea.cantidad;
+        } else if (producto.promocionTipo === "MONTO_FIJO") {
+          const descuentoUnitario = Math.min(precioCentavos, Math.round(Number(producto.promocionValor || 0) * 100));
+          descuentoCentavos = descuentoUnitario * linea.cantidad;
+        } else if (producto.promocionTipo === "DOS_X_UNO") {
+          descuentoCentavos = precioCentavos * Math.floor(linea.cantidad / 2);
+        }
+        centavos += precioCentavos * linea.cantidad - descuentoCentavos;
         producto.stock -= linea.cantidad;
       }
       if (centavos !== Math.round(monto * 100)) throw new Error("El catálogo cambió; vuelve a cargar el carrito.");

@@ -1,9 +1,11 @@
-import { useNavigate, useLocation } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 
-export default function Sidebar() {
-  const navigate = useNavigate();
-  const location = useLocation();
+interface Props {
+  open?: boolean;
+  onNavigate?: () => void;
+}
 
+export default function Sidebar({ onNavigate }: Props) {
   const user = JSON.parse(localStorage.getItem("user") || "{}");
   const rol = user?.rol;
 
@@ -23,32 +25,32 @@ export default function Sidebar() {
   ].filter(item => item.roles.includes(rol));
 
   return (
-    <div className="sidebar">
+    <aside className="sidebar">
       <div className="sidebar-logo">
-        <span>🏪</span>
-        <span>Mi tiendita</span>
+        <span className="sidebar-logo-icon" aria-hidden="true">🏪</span>
+        <span className="sidebar-logo-text">Mi tiendita</span>
       </div>
 
-      <nav className="sidebar-nav">
-        {menuItems.map((item) => {
-          const active = location.pathname === item.path;
-
-          return (
-            <div
-              key={item.path}
-              className={`sidebar-item ${active ? "active" : ""}`}
-              onClick={() => navigate(item.path)}
-            >
-              <span className="sidebar-item-icon">{item.icon}</span>
-              <span className="sidebar-item-label">{item.label}</span>
-            </div>
-          );
-        })}
+      <nav className="sidebar-nav" aria-label="Navegación principal">
+        {menuItems.map((item) => (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            end={item.path === "/"}
+            className={({ isActive }) => `sidebar-item ${isActive ? "active" : ""}`}
+            onClick={() => {
+              onNavigate?.();
+            }}
+          >
+            <span className="sidebar-item-icon" aria-hidden="true">{item.icon}</span>
+            <span className="sidebar-item-label">{item.label}</span>
+          </NavLink>
+        ))}
       </nav>
 
       <div className="sidebar-footer">
         <span className="sidebar-version">v1.0.0</span>
       </div>
-    </div>
+    </aside>
   );
 }

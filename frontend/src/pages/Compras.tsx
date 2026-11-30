@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import Layout from "../layout/Layout";
 import api from "../api/axios";
+import "../styles/compras.css";
+import "../styles/management.css";
 
 interface Proveedor { id: number; nombre: string; activo: boolean; }
 interface Producto { id: number; nombre: string; codigo?: string; precioCompra: number; }
@@ -142,146 +144,144 @@ export default function Compras() {
 
   return (
     <Layout>
-      <div className="page-header">
-        <h1 className="page-title">Compras y recepción</h1>
-        <p className="page-sub">Controla pedidos a proveedores y entradas reales de mercancía</p>
-      </div>
-      {error && <div className="card" role="alert" style={{ color: "#b91c1c", marginBottom: 16 }}>{error}</div>}
-
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div className="card-header"><h3 className="card-title">Nueva orden de compra</h3></div>
-        <form onSubmit={crear}>
-          <div className="form-grid">
-            <div className="form-field">
-              <label>Proveedor</label>
-              <select value={idProveedor} onChange={(e) => setIdProveedor(e.target.value)} required>
-                <option value="">Selecciona proveedor</option>
-                {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-              </select>
-            </div>
-            <div className="form-field">
-              <label>Producto</label>
-              <select value={idProducto} onChange={(e) => {
-                setIdProducto(e.target.value);
-                const product = productos.find((p) => p.id === Number(e.target.value));
-                if (product) setCosto(String(product.precioCompra || 0));
-              }}>
-                <option value="">Selecciona producto</option>
-                {productos.map((p) => <option key={p.id} value={p.id}>{p.codigo ? `${p.codigo} · ` : ""}{p.nombre}</option>)}
-              </select>
-            </div>
-            <div className="form-field">
-              <label>Cantidad solicitada</label>
-              <input type="number" min="1" step="1" value={cantidad}
-                onChange={(e) => setCantidad(e.target.value)} />
-            </div>
-            <div className="form-field">
-              <label>Costo unitario estimado</label>
-              <input type="number" min="0" step="0.01" value={costo}
-                onChange={(e) => setCosto(e.target.value)} />
-            </div>
+      <div className="compras-page">
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Compras y recepción</h1>
+            <p className="page-sub">Controla pedidos a proveedores y entradas reales de mercancía</p>
           </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-            <button type="button" className="btn-secondary" onClick={agregarLinea}>Agregar producto</button>
-            <button className="btn-primary" disabled={cargando || !lineas.length}>Crear orden</button>
-          </div>
-        </form>
-        {lineas.length > 0 && (
-          <div style={{ overflowX: "auto", marginTop: 16 }}>
-            <table className="table">
-              <thead><tr><th>Producto</th><th>Cantidad</th><th>Costo unitario</th><th>Importe</th><th /></tr></thead>
-              <tbody>{lineas.map((linea) => {
-                const product = productos.find((p) => p.id === linea.idProducto);
-                return <tr key={linea.idProducto}>
-                  <td>{product?.nombre}</td><td>{linea.cantidadSolicitada}</td>
-                  <td>{money(linea.costoUnitario)}</td>
-                  <td>{money(linea.costoUnitario * linea.cantidadSolicitada)}</td>
-                  <td><button type="button" className="btn-sm btn-danger"
-                    onClick={() => setLineas(lineas.filter((l) => l.idProducto !== linea.idProducto))}>Quitar</button></td>
-                </tr>;
-              })}</tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <div className="card">
-        <div className="card-header"><h3 className="card-title">Órdenes</h3></div>
-        <div style={{ overflowX: "auto" }}>
-          <table className="table">
-            <thead><tr><th>Folio</th><th>Fecha</th><th>Proveedor</th><th>Estado</th><th>Artículos</th><th>Historial de recepción</th><th>Acción</th></tr></thead>
-            <tbody>{compras.map((compra) => (
-              <tr key={compra.id}>
-                <td>{compra.folio}</td><td>{new Date(compra.fecha).toLocaleString("es-MX")}</td>
-                <td>{compra.nombreProveedor}</td><td>{compra.estado}</td>
-                <td>{compra.lineas.map((l) => `${l.nombreProducto}: ${l.cantidadRecibida}/${l.cantidadSolicitada}`).join(", ")}</td>
-                <td>{compra.recepciones.length > 0 ? (
-                  <details>
-                    <summary>{compra.recepciones.length} recepción(es)</summary>
-                    {compra.recepciones.map((recepcion) => (
-                      <div key={recepcion.id} style={{ marginTop: 8 }}>
-                        <strong>{recepcion.folio}</strong> · {new Date(recepcion.fecha).toLocaleString("es-MX")} · {recepcion.usuario}
-                        {recepcion.lineas.map((linea, index) => (
-                          <div key={`${recepcion.id}-${linea.idLineaCompra}-${index}`}>
-                            {linea.producto}: {linea.cantidadBuena} buena, {linea.cantidadDanada} dañada;
-                            costo {money(linea.costoUnitario)}{linea.observacion ? `; ${linea.observacion}` : ""}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
-                  </details>
-                ) : "Sin recepciones"}</td>
-                <td>{compra.estado !== "RECIBIDA" &&
-                  <button className="btn-sm" onClick={() => iniciarRecepcion(compra)}>Recibir mercancía</button>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-          {compras.length === 0 && <p style={{ padding: 16 }}>Todavía no hay órdenes de compra.</p>}
         </div>
-      </div>
+
+        {error && <div className="compras-alert" role="alert">{error}</div>}
+
+        <div className="compras-card compras-create-card">
+          <div className="compras-card-header"><h3>Nueva orden de compra</h3></div>
+          <form className="compras-create-form" onSubmit={crear}>
+            <div className="compras-create-grid">
+              <div className="form-field">
+                <label>Proveedor</label>
+                <select value={idProveedor} onChange={(e) => setIdProveedor(e.target.value)} required>
+                  <option value="">Selecciona proveedor</option>
+                  {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                </select>
+              </div>
+              <div className="form-field">
+                <label>Producto</label>
+                <select value={idProducto} onChange={(e) => {
+                  setIdProducto(e.target.value);
+                  const product = productos.find((p) => p.id === Number(e.target.value));
+                  if (product) setCosto(String(product.precioCompra || 0));
+                }}>
+                  <option value="">Selecciona producto</option>
+                  {productos.map((p) => <option key={p.id} value={p.id}>{p.codigo ? `${p.codigo} · ` : ""}{p.nombre}</option>)}
+                </select>
+              </div>
+              <div className="form-field">
+                <label>Cantidad solicitada</label>
+                <input type="number" min="1" step="1" value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+              </div>
+              <div className="form-field">
+                <label>Costo unitario estimado</label>
+                <input type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} />
+              </div>
+            </div>
+            <div className="compras-create-actions">
+              <button type="button" className="btn-secondary" onClick={agregarLinea}>Agregar producto</button>
+              <button className="btn-primary" disabled={cargando || !lineas.length}>Crear orden</button>
+            </div>
+          </form>
+
+          {lineas.length > 0 && (
+            <div className="compras-lineas-wrap">
+              <table className="compras-lineas-table">
+                <thead><tr><th>Producto</th><th>Cantidad</th><th>Costo unitario</th><th>Importe</th><th /></tr></thead>
+                <tbody>{lineas.map((linea) => {
+                  const product = productos.find((p) => p.id === linea.idProducto);
+                  return <tr key={linea.idProducto}>
+                    <td><strong>{product?.nombre}</strong></td>
+                    <td>{linea.cantidadSolicitada}</td>
+                    <td>{money(linea.costoUnitario)}</td>
+                    <td><strong>{money(linea.costoUnitario * linea.cantidadSolicitada)}</strong></td>
+                    <td><button type="button" className="btn-sm btn-danger" onClick={() => setLineas(lineas.filter((l) => l.idProducto !== linea.idProducto))}>Quitar</button></td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="compras-card compras-orders-card">
+          <div className="compras-card-header"><h3>Órdenes</h3></div>
+          <div className="compras-orders-wrap">
+            <table className="compras-orders-table">
+              <thead><tr><th>Folio</th><th>Fecha</th><th>Proveedor</th><th>Estado</th><th>Artículos</th><th>Historial de recepción</th><th>Acción</th></tr></thead>
+              <tbody>{compras.map((compra) => (
+                <tr key={compra.id}>
+                  <td><strong>{compra.folio}</strong></td>
+                  <td>{new Date(compra.fecha).toLocaleString("es-MX")}</td>
+                  <td>{compra.nombreProveedor}</td>
+                  <td><span className="compras-state">{compra.estado}</span></td>
+                  <td>{compra.lineas.map((l) => `${l.nombreProducto}: ${l.cantidadRecibida}/${l.cantidadSolicitada}`).join(", ")}</td>
+                  <td>{compra.recepciones.length > 0 ? (
+                    <details className="compras-reception-details">
+                      <summary>{compra.recepciones.length} recepción(es)</summary>
+                      {compra.recepciones.map((recepcion) => (
+                        <div className="compras-reception-record" key={recepcion.id}>
+                          <strong>{recepcion.folio}</strong> · {new Date(recepcion.fecha).toLocaleString("es-MX")}
+                          {recepcion.lineas.map((linea, index) => (
+                            <div key={`${recepcion.id}-${linea.idLineaCompra}-${index}`}>
+                              {linea.producto}: {linea.cantidadBuena} buena, {linea.cantidadDanada} dañada; costo {money(linea.costoUnitario)}
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </details>
+                  ) : <span className="compras-muted">Sin recepciones</span>}</td>
+                  <td>{compra.estado !== "RECIBIDA" && <button className="btn-sm" onClick={() => iniciarRecepcion(compra)}>Recibir mercancía</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+            {compras.length === 0 && <div className="compras-empty">Todavía no hay órdenes de compra.</div>}
+          </div>
+        </div>
 
       {compraRecepcion && (
         <div className="modal-overlay" onClick={() => setCompraRecepcion(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal compras-reception-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Recepción de {compraRecepcion.folio}</h3>
               <button className="modal-close" onClick={() => setCompraRecepcion(null)}>✕</button>
             </div>
             <form onSubmit={recibir}>
-              <div className="modal-body" style={{ overflowX: "auto" }}>
-                <p>La cantidad dañada queda registrada, pero no aumenta el inventario.</p>
-                <table className="table">
+              <div className="modal-body compras-reception-wrap">
+                <p className="compras-recepcion-note">La cantidad dañada queda registrada, pero no aumenta el inventario.</p>
+                <table className="compras-recepcion-table">
                   <thead><tr><th>Producto</th><th>Pendiente</th><th>Buena</th><th>Dañada</th><th>Costo unitario real</th><th>Observación / daño</th></tr></thead>
                   <tbody>{compraRecepcion.lineas.filter((l) => l.cantidadRecibida < l.cantidadSolicitada).map((linea) => {
                     const captura = capturas[linea.id] || { buena: "0", danada: "0", costo: String(linea.costoUnitario), observacion: "" };
-                    const set = (key: keyof CapturaRecepcion, value: string) =>
-                      setCapturas({ ...capturas, [linea.id]: { ...captura, [key]: value } });
+                    const set = (key: keyof CapturaRecepcion, value: string) => setCapturas({ ...capturas, [linea.id]: { ...captura, [key]: value } });
                     return <tr key={linea.id}>
-                      <td>{linea.nombreProducto}</td>
+                      <td><strong>{linea.nombreProducto}</strong></td>
                       <td>{linea.cantidadSolicitada - linea.cantidadRecibida}</td>
-                      <td><input aria-label={`Cantidad buena ${linea.nombreProducto}`} type="number" min="0"
-                        max={linea.cantidadSolicitada - linea.cantidadRecibida} value={captura.buena}
-                        onChange={(e) => set("buena", e.target.value)} /></td>
-                      <td><input aria-label={`Cantidad dañada ${linea.nombreProducto}`} type="number" min="0"
-                        max={linea.cantidadSolicitada - linea.cantidadRecibida} value={captura.danada}
-                        onChange={(e) => set("danada", e.target.value)} /></td>
-                      <td><input aria-label={`Costo unitario ${linea.nombreProducto}`} type="number" min="0" step="0.01"
-                        value={captura.costo} onChange={(e) => set("costo", e.target.value)} /></td>
-                      <td><input aria-label={`Observación de recepción ${linea.nombreProducto}`} maxLength={255}
-                        value={captura.observacion} onChange={(e) => set("observacion", e.target.value)} /></td>
+                      <td><input className="compras-recepcion-input" aria-label={`Cantidad buena ${linea.nombreProducto}`} type="number" min="0" max={linea.cantidadSolicitada - linea.cantidadRecibida} value={captura.buena} onChange={(e) => set("buena", e.target.value)} /></td>
+                      <td><input className="compras-recepcion-input" aria-label={`Cantidad dañada ${linea.nombreProducto}`} type="number" min="0" max={linea.cantidadSolicitada - linea.cantidadRecibida} value={captura.danada} onChange={(e) => set("danada", e.target.value)} /></td>
+                      <td><input className="compras-recepcion-input" aria-label={`Costo unitario ${linea.nombreProducto}`} type="number" min="0" step="0.01" value={captura.costo} onChange={(e) => set("costo", e.target.value)} /></td>
+                      <td><input className="compras-recepcion-input compras-recepcion-input-observacion" aria-label={`Observación de recepción ${linea.nombreProducto}`} maxLength={255} value={captura.observacion} onChange={(e) => set("observacion", e.target.value)} /></td>
                     </tr>;
                   })}</tbody>
                 </table>
-                {compraRecepcion.lineas.some((linea) => linea.cantidadRecibida < linea.cantidadSolicitada) &&
-                  <div className="modal-footer">
-                    <button type="button" className="btn-secondary" onClick={() => setCompraRecepcion(null)}>Cancelar</button>
-                    <button className="btn-primary" disabled={cargando}>Registrar recepción</button>
-                  </div>}
               </div>
+              {compraRecepcion.lineas.some((linea) => linea.cantidadRecibida < linea.cantidadSolicitada) && (
+                <div className="modal-footer">
+                  <button type="button" className="btn-secondary" onClick={() => setCompraRecepcion(null)}>Cancelar</button>
+                  <button className="btn-primary" disabled={cargando}>Registrar recepción</button>
+                </div>
+              )}
             </form>
           </div>
         </div>
       )}
+      </div>
     </Layout>
   );
 }

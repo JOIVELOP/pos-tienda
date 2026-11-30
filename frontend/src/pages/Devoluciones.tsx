@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import Layout from "../layout/Layout";
 import api from "../api/axios";
+import "../styles/management.css";
 
 interface VentaLinea {
   id: number;

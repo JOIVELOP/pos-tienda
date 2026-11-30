@@ -1,6 +1,7 @@
     import { useEffect, useState } from "react";
     import Layout from "../layout/Layout";
     import api from "../api/axios";
+    import "../styles/management.css";
 
     interface Usuario {
     id: number;
@@ -118,13 +119,14 @@
         setConfirmar(true);
     };
 
-    const guardarDatos = async () => {
-        if (editando) {
-        await api.put(`/usuarios/${form.id}`, form);
-        } else {
-        await api.post("/usuarios", form);
-        }
-    };
+        const guardarDatos = async () => {
+            if (editando) {
+                await api.put(`/usuarios/${form.id}`, form);
+            } else {
+                const { id, ...nuevo } = form;
+                await api.post("/usuarios", nuevo);
+            }
+        };
 
     const eliminar = (id: number) => {
         setConfirmarEliminar(id);

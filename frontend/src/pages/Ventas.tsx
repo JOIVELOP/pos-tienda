@@ -1,9 +1,10 @@
-  import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
   import { Link } from "react-router-dom";
   import Layout from "../layout/Layout";
   import api from "../api/axios";
   import { AxiosError } from "axios";
   import logo from "../assets/bolsa.png";
+  import "../styles/ventas.css";
   import { leerDiario, propio, registrar, sincronizar, pendientes } from "../offline/diario";
 
   interface Producto {
@@ -13,6 +14,9 @@
     precioVenta: number;
     stock: number;
     stockMinimo?: number;
+    promocionTipo?: string;
+    promocionValor?: number;
+    promocionNombre?: string;
   }
 
   interface ItemCarrito {
@@ -36,6 +40,15 @@
     fecha: string;
     total: number;
     detalles: DetalleVenta[];
+  }
+
+  interface PromocionVigente {
+    id: number;
+    idProducto: number;
+    nombre: string;
+    nombreProducto: string;
+    tipo: "PORCENTAJE" | "MONTO_FIJO" | "DOS_X_UNO";
+    valor: number;
   }
 
   export default function Ventas() {
@@ -72,10 +85,24 @@
             return;
           }
           setModoDiario(false);
-          const [catalogo, clientes, turno] = await Promise.all([
-            api.get("/productos"), api.get("/clientes"), api.get("/caja/actual"),
+          const [catalogo, clientes, turno, promociones] = await Promise.all([
+            api.get("/productos"),
+            api.get("/clientes"),
+            api.get("/caja/actual"),
+            api.get("/promociones/vigentes"),
           ]);
-          setProductos(catalogo.data);
+          const vigentes = promociones.data as PromocionVigente[];
+          const productosConPromocion = catalogo.data.map((producto: Producto) => {
+            const promocion = vigentes.find((p) => p.idProducto === producto.id);
+            return promocion ? {
+              ...producto,
+              promocionTipo: promocion.tipo,
+              promocionValor: Number(promocion.valor),
+              promocionNombre: promocion.nombre,
+
+            } : producto;
+          });
+          setProductos(productosConPromocion);
           setClientes(clientes.data);
           setTurnoAbierto(turno.status !== 204);
         } catch (error) {
@@ -129,25 +156,20 @@
         }
 
         if (existe) {
-          return prev.map((i) =>
-            i.producto.id === producto.id
-              ? {
-                  ...i,
-                  cantidad: i.cantidad + 1,
-                  subtotal:
-                    (i.cantidad + 1) *
-                    i.producto.precioVenta,
-                }
-              : i
-          );
+          const nuevaCantidad = existe.cantidad + 1;
+          const promo = calcularPrecioPromocional(producto, nuevaCantidad);
+          return prev.map((i) => i.producto.id === producto.id
+            ? { ...i, cantidad: nuevaCantidad, subtotal: promo.subtotal }
+            : i);
         }
 
+        const promoInicial = calcularPrecioPromocional(producto, 1);
         return [
           ...prev,
           {
             producto,
             cantidad: 1,
-            subtotal: producto.precioVenta,
+            subtotal: promoInicial.subtotal,
           },
         ];
       });
@@ -178,16 +200,11 @@
       }
 
       setCarrito((prev) =>
-        prev.map((i) =>
-          i.producto.id === id
-            ? {
-                ...i,
-                cantidad,
-                subtotal:
-                  cantidad * i.producto.precioVenta,
-              }
-            : i
-        )
+        prev.map((i) => {
+          if (i.producto.id !== id) return i;
+          const promo = calcularPrecioPromocional(i.producto, cantidad);
+          return { ...i, cantidad, subtotal: promo.subtotal };
+        })
       );
     };
 
@@ -202,6 +219,35 @@
       0
     );
     const cambio = efectivo - total;
+
+    const redondearPrecio = (valor: number) => Math.round(valor * 100) / 100;
+
+    const calcularPrecioPromocional = (producto: Producto, cantidad = 1) => {
+      if (!producto.promocionTipo) {
+        return {
+          precioUnitario: producto.precioVenta,
+          subtotal: redondearPrecio(producto.precioVenta * cantidad),
+          descuento: 0,
+        };
+      }
+
+      const valor = Number(producto.promocionValor || 0);
+      if (producto.promocionTipo === "PORCENTAJE") {
+        const precioUnitario = redondearPrecio(producto.precioVenta * (1 - valor / 100));
+        const subtotal = redondearPrecio(precioUnitario * cantidad);
+        return { precioUnitario, subtotal, descuento: redondearPrecio(producto.precioVenta * cantidad - subtotal) };
+      }
+
+      if (producto.promocionTipo === "MONTO_FIJO") {
+        const precioUnitario = redondearPrecio(Math.max(producto.precioVenta - valor, 0));
+        const subtotal = redondearPrecio(precioUnitario * cantidad);
+        return { precioUnitario, subtotal, descuento: redondearPrecio(producto.precioVenta * cantidad - subtotal) };
+      }
+
+      const pares = Math.floor(cantidad / 2);
+      const subtotal = redondearPrecio(producto.precioVenta * cantidad - producto.precioVenta * pares);
+      return { precioUnitario: producto.precioVenta, subtotal, descuento: redondearPrecio(producto.precioVenta * pares) };
+    };
 
     // ✅ PROCESAR VENTA
     const procesarVenta = async () => {
@@ -318,213 +364,151 @@
     return (
       <Layout>
         {!verificandoTurno && !turnoAbierto && (
-          <div className="card" role="alert" style={{ marginBottom: 16 }}>
-            <strong>Abre tu turno de caja antes de cobrar.</strong>
-            <p>Las ventas se registran dentro de un turno para poder conciliar el efectivo al cierre.</p>
+          <div className="ventas-turno-alert" role="alert">
+            <div>
+              <strong>Abre tu turno de caja antes de cobrar.</strong>
+              <p>Las ventas se registran dentro de un turno para poder conciliar el efectivo al cierre.</p>
+            </div>
             <Link className="btn-primary" to="/caja">Ir a caja</Link>
           </div>
         )}
-        <div className="pos-grid">
+        <div className="ventas-pos-grid pos-grid">
 
           {/* PRODUCTOS */}
-  <div className="pos-productos">
-    <div className="card">
+          <div className="pos-productos ventas-productos">
+            <div className="card ventas-products-card">
 
-      <div className="card-header">
-        <input
-          className="search-input"
-          style={{ width: "100%" }}
-          placeholder="🔍 Buscar producto..."
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-        />
-      </div>
+              <div className="card-header ventas-products-header">
+                <input
+                  className="search-input ventas-search"
+                  placeholder="Buscar producto..."
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                />
+              </div>
 
-      <div className="productos-grid">
-        {filtrados.map((p) => (
-          <div
-            key={p.id}
-            className="producto-card"
-            style={{
-              opacity: p.stock === 0 ? 0.5 : 1,
-              pointerEvents: p.stock === 0 ? "none" : "auto",
-              border:
-                p.stock > 0 &&
-                p.stock <= (p.stockMinimo || 0)
-                  ? "2px solid #f59e0b"
-                  : ""
-            }}
-            onClick={() => agregarAlCarrito(p)}
-          >
-            <div className="producto-nombre">{p.nombre}</div>
-            <div className="producto-precio">
-              ${p.precioVenta.toFixed(2)}
-            </div>
+              <div className="productos-grid ventas-products-grid">
+                {filtrados.map((p) => {
+                  const lowStock = p.stock > 0 && p.stock <= (p.stockMinimo || 0);
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className={`ventas-product-card producto-card ${lowStock ? "is-low" : ""} ${p.stock === 0 ? "is-empty" : ""}`}
+                      disabled={p.stock === 0}
+                      onClick={() => agregarAlCarrito(p)}
+                    >
+                      <div className="producto-nombre">{p.nombre}</div>
+                      {p.promocionTipo && (
+                        <div className="ventas-promo-badge">{p.promocionNombre || (p.promocionTipo === "DOS_X_UNO" ? "2x1" : "Promoción")}</div>
+                      )}
+                      {p.promocionTipo ? (
+                        <>
+                          <div className="producto-precio ventas-promo-price">
+                            ${calcularPrecioPromocional(p, 1).precioUnitario.toFixed(2)}
+                          </div>
+                          <div className="ventas-original-price">${p.precioVenta.toFixed(2)}</div>
+                        </>
+                      ) : (
+                        <div className="producto-precio">${p.precioVenta.toFixed(2)}</div>
+                      )}
 
-            <div className="producto-stock">
-              Stock: {p.stock}
-              {p.stock > 0 &&
-                p.stock <= (p.stockMinimo || 0) && (
-                  <span style={{ color: "#f59e0b", marginLeft: 5 }}>
-                    ⚠️ Bajo
-                  </span>
-                )}
+                      <div className="producto-stock">
+                        Stock: {p.stock}
+                        {lowStock && <span className="ventas-low-stock">⚠️ Bajo</span>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
             </div>
           </div>
-        ))}
-      </div>
-
-    </div>
-  </div>
 
           {/* CARRITO */}
-<div className="pos-carrito">
-  <div className="card" style={{ height: "100%" }}>
+          <div className="pos-carrito ventas-carrito">
+            <div className="card ventas-cart-card">
 
-    <div className="card-header">
-      <h3 className="card-title">🛒 Carrito</h3>
-    </div>
+              <div className="card-header">
+                <h3 className="card-title">🛒 Carrito</h3>
+                <span className="ventas-cart-count">{carrito.length} artículo(s)</span>
+              </div>
 
-    <div className="carrito-items">
-      {carrito.length === 0 && (
-        <div className="carrito-empty">
-          Agrega productos para iniciar la venta
-        </div>
-      )}
+              <div className="carrito-items">
+                {carrito.length === 0 && (
+                  <div className="carrito-empty">Agrega productos para iniciar la venta</div>
+                )}
 
-      {carrito.map((item) => (
-        <div key={item.producto.id} className="carrito-item">
+                {carrito.map((item) => (
+                  <div key={item.producto.id} className="carrito-item">
+                    <div className="carrito-item-nombre">{item.producto.nombre}</div>
 
-          <div className="carrito-item-nombre">
-            {item.producto.nombre}
+                    <div className="carrito-item-controles">
+                      <button className="qty-btn" type="button" onClick={() => cambiarCantidad(item.producto.id, item.cantidad - 1)}>−</button>
+                      <input
+                        type="number"
+                        className="qty-input"
+                        value={item.cantidad}
+                        min={1}
+                        max={item.producto.stock}
+                        onChange={(e) => cambiarCantidad(item.producto.id, Number(e.target.value))}
+                      />
+                      <button className="qty-btn" type="button" onClick={() => cambiarCantidad(item.producto.id, item.cantidad + 1)}>+</button>
+                    </div>
+
+                    <div className="carrito-item-precio">${item.subtotal.toFixed(2)}</div>
+
+                    <button className="carrito-remove" type="button" aria-label={`Quitar ${item.producto.nombre}`} onClick={() => quitarDelCarrito(item.producto.id)}>✕</button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="carrito-footer">
+                <div className="carrito-total">
+                  <span>Total</span>
+                  <span className="total-amount">${total.toFixed(2)}</span>
+                </div>
+
+                <div className="form-field">
+                  <label>Método de pago</label>
+                  <select disabled={modoDiario} value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)}>
+                    <option value="EFECTIVO">Efectivo</option>
+                    <option value="TARJETA">Tarjeta</option>
+                    <option value="TRANSFERENCIA">Transferencia</option>
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label>Cliente</label>
+                  <select value={idCliente || ""} onChange={(e) => setIdCliente(e.target.value ? +e.target.value : null)}>
+                    <option value="">Público en general</option>
+                    {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                  </select>
+                </div>
+
+                {metodoPago === "EFECTIVO" && (
+                  <div className="form-field">
+                    <label>Efectivo recibido</label>
+                    <input
+                      type="number"
+                      value={efectivo}
+                      onChange={(e) => setEfectivo(Number(e.target.value))}
+                      className={efectivo > 0 && efectivo < total ? "input-error" : ""}
+                    />
+                    {efectivo > 0 && <span className="ventas-change">Cambio: ${cambio.toFixed(2)}</span>}
+                  </div>
+                )}
+
+                <button
+                  className="btn-primary ventas-cobrar"
+                  disabled={procesando || !turnoAbierto || carrito.length === 0 || total <= 0 || (metodoPago === "EFECTIVO" && efectivo < total)}
+                  onClick={procesarVenta}
+                >
+                  Cobrar ${total.toFixed(2)}
+                </button>
+              </div>
+            </div>
           </div>
-
-          <div className="carrito-item-controles">
-
-            <button
-              className="qty-btn"
-              onClick={() =>
-                cambiarCantidad(item.producto.id, item.cantidad - 1)
-              }
-            >
-              −
-            </button>
-
-            {/* ✅ INPUT EDITABLE */}
-            <input
-              type="number"
-              className="qty-input"
-              value={item.cantidad}
-              min={1}
-              max={item.producto.stock}
-              onChange={(e) =>
-                cambiarCantidad(
-                  item.producto.id,
-                  Number(e.target.value)
-                )
-              }
-            />
-
-            <button
-              className="qty-btn"
-              onClick={() =>
-                cambiarCantidad(item.producto.id, item.cantidad + 1)
-              }
-            >
-              +
-            </button>
-          </div>
-
-          <div className="carrito-item-precio">
-            ${item.subtotal.toFixed(2)}
-          </div>
-
-          <button
-            className="carrito-remove"
-            onClick={() =>
-              quitarDelCarrito(item.producto.id)
-            }
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-    </div>
-
-    <div className="carrito-footer">
-
-      <div className="carrito-total">
-        <span>Total</span>
-        <span className="total-amount">
-          ${total.toFixed(2)}
-        </span>
-      </div>
-
-      <div className="form-field">
-        <label>Método de pago</label>
-        <select
-          disabled={modoDiario}
-          value={metodoPago}
-          onChange={(e) => setMetodoPago(e.target.value)}
-        >
-          <option value="EFECTIVO">Efectivo</option>
-          <option value="TARJETA">Tarjeta</option>
-          <option value="TRANSFERENCIA">Transferencia</option>
-        </select>
-      </div>
-<div className="form-field" style={{ marginBottom: "10px" }}>
-  <label>Cliente</label>
-  <select
-    value={idCliente || ""}
-    onChange={(e) => setIdCliente(e.target.value ? +e.target.value : null)}
-  >
-    <option value="">Público en general</option>
-    {clientes.map((c) => (
-      <option key={c.id} value={c.id}>{c.nombre}</option>
-    ))}
-  </select>
-</div>
-      {metodoPago === "EFECTIVO" && (
-        <div className="form-field">
-          <label>Efectivo recibido</label>
-
-
-        <input
-          type="number"
-          value={efectivo}
-          onChange={(e) => setEfectivo(Number(e.target.value))}
-          style={{
-            border: efectivo < total ? "2px solid #ef4444" : ""
-          }}
-        />
-
-
-          {efectivo > 0 && (
-            <span style={{ color: "#16a34a" }}>
-              Cambio: ${cambio.toFixed(2)}
-            </span>
-          )}
-        </div>
-      )}
-
-        <button
-          className="btn-primary"
-          style={{ width: "100%" }}
-          disabled={
-            procesando ||
-            !turnoAbierto ||
-            carrito.length === 0 ||
-            total <= 0 ||
-            (metodoPago === "EFECTIVO" && efectivo < total)
-          }
-          onClick={procesarVenta}
-        >
-        Cobrar ${total.toFixed(2)}
-      </button>
-
-    </div>
-  </div>
-</div>
 
         </div>
 

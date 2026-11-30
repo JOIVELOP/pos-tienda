@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Layout from "../layout/Layout";
 import api from "../api/axios";
+import "../styles/management.css";
 
 interface Categoria {
   id: number;

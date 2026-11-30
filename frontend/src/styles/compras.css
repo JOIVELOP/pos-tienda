@@ -1,0 +1,216 @@
+/* Compras y recepción — estilos aislados */
+.compras-page {
+  width: 100%;
+}
+
+.compras-alert {
+  margin-bottom: 16px;
+  padding: 13px 16px;
+  border: 1px solid #fecaca;
+  border-left: 4px solid #ef4444;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+.compras-card {
+  margin-bottom: 20px;
+  border: 1px solid #dde5ef;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.compras-card-header {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #edf1f6;
+}
+
+.compras-card-header h3 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 15px;
+}
+
+.compras-create-form {
+  padding: 18px;
+}
+
+.compras-create-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.compras-create-form .form-field {
+  margin-bottom: 0;
+}
+
+.compras-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #eef2f7;
+}
+
+.compras-lineas-wrap,
+.compras-orders-wrap,
+.compras-recepcion-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.compras-lineas-table,
+.compras-orders-table,
+.compras-recepcion-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+}
+
+.compras-lineas-table th,
+.compras-lineas-table td,
+.compras-orders-table th,
+.compras-orders-table td,
+.compras-recepcion-table th,
+.compras-recepcion-table td {
+  height: 52px;
+  padding: 11px 14px;
+  border-bottom: 1px solid #eef2f7;
+  vertical-align: middle;
+}
+
+.compras-lineas-table th,
+.compras-orders-table th,
+.compras-recepcion-table th {
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: .3px;
+}
+
+.compras-state {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4f46e5;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.compras-empty {
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.compras-reception-details {
+  min-width: 180px;
+  max-width: 260px;
+}
+
+.compras-reception-details summary {
+  color: #4f46e5;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.compras-reception-record {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid #eef2f7;
+  border-radius: 8px;
+  background: #fafbfc;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.compras-reception-modal {
+  max-width: 980px;
+  width: calc(100vw - 32px);
+}
+
+.compras-reception-modal .modal-body {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.compras-reception-modal .modal-footer {
+  position: sticky;
+  bottom: 0;
+  background: #fff;
+}
+
+.compras-recepcion-input {
+  width: 82px;
+  height: 36px;
+  min-height: 36px;
+  padding: 6px;
+  border: 1px solid #dfe6ef;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.compras-recepcion-input-observacion {
+  width: 150px;
+}
+
+.compras-recepcion-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@media (max-width: 1100px) {
+  .compras-create-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .compras-create-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .compras-create-actions,
+  .compras-card-header {
+    align-items: stretch;
+  }
+
+  .compras-create-actions {
+    flex-direction: column;
+  }
+
+  .compras-create-actions button {
+    width: 100%;
+  }
+
+  .compras-reception-modal {
+    width: calc(100vw - 20px);
+  }
+}
+
