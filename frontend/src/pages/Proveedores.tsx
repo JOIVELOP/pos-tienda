@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Layout from "../layout/Layout";
+import Modal from "../components/Modal";
 import api from "../api/axios";
 import "../styles/management.css";
 
@@ -24,9 +25,16 @@ export default function Proveedores() {
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState<Proveedor>(EMPTY);
   const [editando, setEditando] = useState(false);
+  const [error, setError] = useState("");
 
-  const cargar = () => api.get("/proveedores").then((r) => setProveedores(r.data));
-  useEffect(() => { cargar(); }, []);
+  const cargar = async () => {
+    try {
+      setProveedores((await api.get("/proveedores")).data);
+    } catch {
+      setError("No se pudo cargar la lista de proveedores.");
+    }
+  };
+  useEffect(() => { void cargar(); }, []);
 
   const filtrados = proveedores.filter((p) =>
     p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -38,19 +46,29 @@ export default function Proveedores() {
 
   const guardar = async () => {
     if (!form.nombre) return;
-    if (editando) {
-      await api.put(`/proveedores/${form.id}`, form);
-    } else {
-      await api.post("/proveedores", form);
+    setError("");
+    try {
+      if (editando) {
+        await api.put(`/proveedores/${form.id}`, form);
+      } else {
+        await api.post("/proveedores", form);
+      }
+      setModal(false);
+      await cargar();
+    } catch {
+      setError("No se pudo guardar el proveedor.");
     }
-    setModal(false);
-    cargar();
   };
 
   const eliminar = async (id: number) => {
     if (!confirm("¿Eliminar proveedor?")) return;
-    await api.delete(`/proveedores/${id}`);
-    cargar();
+    setError("");
+    try {
+      await api.delete(`/proveedores/${id}`);
+      await cargar();
+    } catch {
+      setError("No se pudo eliminar el proveedor.");
+    }
   };
 
   return (
@@ -60,17 +78,19 @@ export default function Proveedores() {
         <p className="page-sub">Gestiona tus proveedores</p>
       </div>
 
+      {error && !modal && <p role="alert">{error}</p>}
       <div className="card">
         <div className="card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h3 className="card-title">Lista de proveedores</h3>
           <div style={{ display: "flex", gap: "10px" }}>
             <input
+              aria-label="Buscar proveedor"
               className="search-input"
               placeholder="Buscar proveedor..."
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
             />
-            <button className="btn-primary" onClick={abrirNuevo}>+ Nuevo proveedor</button>
+            <button type="button" className="btn-primary" onClick={abrirNuevo}>+ Nuevo proveedor</button>
           </div>
         </div>
 
@@ -99,8 +119,8 @@ export default function Proveedores() {
                 </td>
                 <td>
                   <div style={{ display: "flex", gap: "6px" }}>
-                    <button className="btn-sm" onClick={() => abrirEditar(p)}>Editar</button>
-                    <button className="btn-sm btn-danger" onClick={() => eliminar(p.id)}>Eliminar</button>
+                    <button type="button" className="btn-sm" onClick={() => abrirEditar(p)}>Editar</button>
+                    <button type="button" className="btn-sm btn-danger" onClick={() => void eliminar(p.id)}>Eliminar</button>
                   </div>
                 </td>
               </tr>
@@ -115,44 +135,43 @@ export default function Proveedores() {
       </div>
 
       {modal && (
-        <div className="modal-overlay" onClick={() => setModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal label={editando ? "Editar proveedor" : "Nuevo proveedor"} onClose={() => setModal(false)}>
             <div className="modal-header">
               <h3>{editando ? "Editar proveedor" : "Nuevo proveedor"}</h3>
-              <button className="modal-close" onClick={() => setModal(false)}>✕</button>
+              <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setModal(false)}>✕</button>
             </div>
             <div className="modal-body">
+              {error && <p role="alert">{error}</p>}
               <div className="form-grid">
                 <div className="form-field">
-                  <label>Nombre *</label>
-                  <input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Nombre del proveedor" />
+                  <label htmlFor="proveedor-nombre">Nombre *</label>
+                  <input id="proveedor-nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Nombre del proveedor" />
                 </div>
                 <div className="form-field">
-                  <label>RFC</label>
-                  <input value={form.rfc} onChange={(e) => setForm({ ...form, rfc: e.target.value })} placeholder="RFC del proveedor" />
+                  <label htmlFor="proveedor-rfc">RFC</label>
+                  <input id="proveedor-rfc" value={form.rfc} onChange={(e) => setForm({ ...form, rfc: e.target.value })} placeholder="RFC del proveedor" />
                 </div>
                 <div className="form-field">
-                  <label>Teléfono</label>
-                  <input value={form.telefono} onChange={(e) => setForm({ ...form, telefono: e.target.value })} placeholder="55 1234 5678" />
+                  <label htmlFor="proveedor-telefono">Teléfono</label>
+                  <input id="proveedor-telefono" value={form.telefono} onChange={(e) => setForm({ ...form, telefono: e.target.value })} placeholder="55 1234 5678" />
                 </div>
                 <div className="form-field">
-                  <label>Email</label>
-                  <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="contacto@proveedor.com" />
+                  <label htmlFor="proveedor-email">Email</label>
+                  <input id="proveedor-email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="contacto@proveedor.com" />
                 </div>
                 <div className="form-field" style={{ gridColumn: "span 2" }}>
-                  <label>Dirección</label>
-                  <input value={form.direccion} onChange={(e) => setForm({ ...form, direccion: e.target.value })} placeholder="Calle, colonia, ciudad" />
+                  <label htmlFor="proveedor-direccion">Dirección</label>
+                  <input id="proveedor-direccion" value={form.direccion} onChange={(e) => setForm({ ...form, direccion: e.target.value })} placeholder="Calle, colonia, ciudad" />
                 </div>
               </div>
             </div>
             <div className="modal-footer">
-              <button className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
-              <button className="btn-primary" onClick={guardar}>
+              <button type="button" className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
+              <button type="button" className="btn-primary" onClick={() => void guardar()}>
                 {editando ? "Guardar cambios" : "Crear proveedor"}
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </Layout>
   );

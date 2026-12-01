@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface VentaService {
     List<VentaDTO> findAll();
+    List<VentaDTO> findRecent();
     VentaDTO findById(Long id);
     VentaDTO findByFolio(String folio);
     VentaDTO save(VentaDTO dto, String username);

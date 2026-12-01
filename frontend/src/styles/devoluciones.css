@@ -1,0 +1,127 @@
+.devoluciones-page {
+  width: 100%;
+  min-width: 0;
+}
+
+.devoluciones-page .devoluciones-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 18px;
+  padding: 20px;
+}
+
+.devoluciones-page .form-field {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.devoluciones-page .form-field input,
+.devoluciones-page .form-field select {
+  width: 100%;
+  min-width: 0;
+}
+
+.devoluciones-search > button {
+  min-height: 40px;
+}
+
+.devoluciones-form-body {
+  padding: 20px;
+  border-top: 1px solid #edf1f6;
+}
+
+.devoluciones-payment {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.devoluciones-table-wrap {
+  overflow-x: auto;
+}
+
+.devoluciones-quantity {
+  width: 82px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #dfe6ef;
+  border-radius: 8px;
+  background: #fbfcfe;
+  color: #0f172a;
+  font: inherit;
+}
+
+.devoluciones-quantity:focus {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+}
+
+.devoluciones-restock {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.devoluciones-restock input {
+  width: 16px;
+  height: 16px;
+  accent-color: #4f46e5;
+}
+
+.devoluciones-note {
+  margin: 18px 0;
+  padding: 12px 14px;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.devoluciones-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 16px;
+  border-top: 1px solid #eef2f7;
+}
+
+.devoluciones-alert {
+  margin-bottom: 20px;
+  padding: 13px 16px;
+  border: 1px solid;
+  border-left-width: 4px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.devoluciones-alert-error {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.devoluciones-alert-success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+@media (max-width: 600px) {
+  .devoluciones-page .devoluciones-search,
+  .devoluciones-page .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .devoluciones-page .devoluciones-search,
+  .devoluciones-form-body {
+    padding: 16px;
+  }
+
+  .devoluciones-actions > button {
+    width: 100%;
+  }
+}

@@ -18,7 +18,7 @@ public class DevolucionVenta {
     private String folio;
 
     @Column(nullable = false)
-    private LocalDateTime fecha = LocalDateTime.now();
+    private LocalDateTime fecha = LocalDateTime.now(java.time.ZoneId.systemDefault());
 
     @Column(nullable = false, length = 255)
     private String motivo;

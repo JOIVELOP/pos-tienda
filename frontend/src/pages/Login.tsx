@@ -6,6 +6,16 @@ import tienda from "../assets/tienda.avif";
 import { leerDiario, pendientes } from "../offline/diario";
 import { isAxiosError } from "axios";
 
+function mensajeLogin(error: unknown) {
+  if (isAxiosError(error)) {
+    if (error.response?.status === 401 || error.response?.status === 403) {
+      return "Usuario o contraseña incorrectos";
+    }
+    return "No se pudo contactar al servidor de autenticación.";
+  }
+  return error instanceof Error ? error.message : "No se pudo verificar el diario local.";
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const [form, setForm] = useState<LoginRequest>({ username: "", password: "" });
@@ -44,18 +54,14 @@ export default function Login() {
       setSuccess(true);
       setTimeout(() => navigate("/"), 1800);
     } catch (error) {
-      const mensaje = isAxiosError(error)
-        ? (error.response?.status === 401 || error.response?.status === 403
-          ? "Usuario o contraseña incorrectos" : "No se pudo contactar al servidor de autenticación.")
-        : error instanceof Error ? error.message : "No se pudo verificar el diario local.";
-      setErrors({ username: mensaje, password: "" });
+      setErrors({ username: mensajeLogin(error), password: "" });
       setLoading(false);
     }
   };
 
 
   const handleEnter = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") handleLogin();
+    if (e.key === "Enter") void handleLogin();
   };
 
   if (success) {
@@ -83,7 +89,7 @@ export default function Login() {
             <p className="login-tagline">Sistema de punto de venta</p>
           </div>
           <div className="login-badge">
-            <span className="login-dot-green" />
+            <span className="login-dot-green" />{" "}
             Sistema activo
           </div>
           <div className="login-dots">
@@ -100,8 +106,9 @@ export default function Login() {
           <p className="login-sub">Inicia sesión para continuar</p>
 
           <div className="login-field">
-            <label>Usuario</label>
+            <label htmlFor="login-username">Usuario</label>
             <input
+              id="login-username"
               placeholder="Ingresa tu usuario"
               value={form.username}
               onChange={(e) => setForm({ ...form, username: e.target.value })}
@@ -112,8 +119,9 @@ export default function Login() {
           </div>
 
           <div className="login-field">
-            <label>Contraseña</label>
+            <label htmlFor="login-password">Contraseña</label>
             <input
+              id="login-password"
               type="password"
               placeholder="••••••••"
               value={form.password}
@@ -125,7 +133,8 @@ export default function Login() {
           </div>
 
           <button
-            onClick={handleLogin}
+            type="button"
+            onClick={() => void handleLogin()}
             disabled={loading || !form.username || !form.password}
           >
             {loading ? "Verificando..." : "Iniciar sesión"}

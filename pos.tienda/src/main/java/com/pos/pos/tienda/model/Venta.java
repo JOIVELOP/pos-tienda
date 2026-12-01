@@ -23,7 +23,7 @@ public class Venta {
     private String folio;
 
     @Column(nullable = false)
-    private LocalDateTime fecha = LocalDateTime.now();
+    private LocalDateTime fecha = LocalDateTime.now(java.time.ZoneId.systemDefault());
 
     @NotNull
     @DecimalMin("0.0")

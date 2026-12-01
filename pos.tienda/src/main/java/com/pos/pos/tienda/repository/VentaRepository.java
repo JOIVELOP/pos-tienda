@@ -16,6 +16,7 @@ import java.util.Optional;
 @Repository
 public interface VentaRepository extends JpaRepository<Venta, Long> {
     Optional<Venta> findByFolio(String folio);
+    List<Venta> findTop10ByOrderByFechaDescIdDesc();
 
     List<Venta> findByFechaBetweenAndEstatus(LocalDateTime inicio, LocalDateTime fin,
                                              Venta.Estatus estatus);

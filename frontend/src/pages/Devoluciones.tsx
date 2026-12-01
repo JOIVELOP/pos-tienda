@@ -1,7 +1,9 @@
 import { FormEvent, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import Layout from "../layout/Layout";
 import api from "../api/axios";
 import "../styles/management.css";
+import "../styles/devoluciones.css";
 
 interface VentaLinea {
   id: number;
@@ -11,6 +13,7 @@ interface VentaLinea {
   cantidad: number;
   precioUnitario: number;
   subtotal: number;
+  importeReembolsable: number;
 }
 interface Venta {
   id: number;
@@ -48,7 +51,8 @@ function errorText(error: unknown) {
 }
 
 export default function Devoluciones() {
-  const [folio, setFolio] = useState("");
+  const [searchParams] = useSearchParams();
+  const [folio, setFolio] = useState(() => searchParams.get("folio") || "");
   const [venta, setVenta] = useState<Venta | null>(null);
   const [devoluciones, setDevoluciones] = useState<Devolucion[]>([]);
   const [cantidades, setCantidades] = useState<Record<number, CantidadDevolver>>({});
@@ -137,35 +141,39 @@ export default function Devoluciones() {
 
   return (
     <Layout>
+      <div className="devoluciones-page">
       <div className="page-header">
-        <h1 className="page-title">Devoluciones</h1>
-        <p className="page-sub">Registra devoluciones parciales o totales con autorización</p>
+        <div>
+          <h1 className="page-title">Devoluciones</h1>
+          <p className="page-sub">Registra devoluciones parciales o totales con autorización</p>
+        </div>
       </div>
-      {error && <div className="card" role="alert" style={{ color: "#b91c1c", marginBottom: 16 }}>{error}</div>}
-      {mensaje && <div className="card" role="status" style={{ color: "#166534", marginBottom: 16 }}>{mensaje}</div>}
+      {error && <div className="devoluciones-alert devoluciones-alert-error" role="alert">{error}</div>}
+      {mensaje && <output className="devoluciones-alert devoluciones-alert-success">{mensaje}</output>}
 
-      <div className="card" style={{ marginBottom: 16 }}>
-        <form onSubmit={buscar} className="form-grid">
+      <div className="card">
+        <div className="card-header">
+          <h3 className="card-title">Buscar venta</h3>
+        </div>
+        <form onSubmit={(event) => void buscar(event)} className="devoluciones-search">
           <div className="form-field">
-            <label>Folio de la venta</label>
-            <input value={folio} onChange={(e) => setFolio(e.target.value)}
+            <label htmlFor="devoluciones-folio">Folio de la venta</label>
+            <input id="devoluciones-folio" value={folio} onChange={(e) => setFolio(e.target.value)}
               placeholder="Ej. VTA-0000000001" required />
           </div>
-          <div className="form-field" style={{ alignSelf: "end" }}>
-            <button className="btn-primary" disabled={cargando}>Buscar venta</button>
-          </div>
+          <button type="submit" className="btn-primary" disabled={cargando}>Buscar venta</button>
         </form>
       </div>
 
       {venta && (
         <>
-          <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card">
             <div className="card-header">
               <h3 className="card-title">Venta {venta.folio}</h3>
-              <span>Pago original: {venta.metodoPago}</span>
+              <span className="devoluciones-payment">Pago original: {venta.metodoPago}</span>
             </div>
-            <form onSubmit={crear}>
-              <div style={{ overflowX: "auto" }}>
+            <form onSubmit={(event) => void crear(event)}>
+              <div className="table-wrap devoluciones-table-wrap">
                 <table className="table">
                   <thead><tr><th>Producto</th><th>Vendidos</th><th>Ya devueltos</th><th>Reembolsable</th><th>Devolver</th><th>Buen estado / reingresar</th></tr></thead>
                   <tbody>{venta.detalles.map((detalle) => {
@@ -177,42 +185,46 @@ export default function Devoluciones() {
                     return <tr key={detalle.id}>
                       <td>{detalle.nombreProducto}{detalle.codigoProducto ? ` (${detalle.codigoProducto})` : ""}</td>
                       <td>{detalle.cantidad}</td><td>{returned}</td>
-                      <td>{money(detalle.subtotal - importeDevuelto(detalle.id))}</td>
-                      <td><input aria-label={`Cantidad a devolver ${detalle.nombreProducto}`}
+                      <td>{money(Math.max(0, detalle.importeReembolsable - importeDevuelto(detalle.id)))}</td>
+                      <td><input className="devoluciones-quantity" aria-label={`Cantidad a devolver ${detalle.nombreProducto}`}
                         type="number" min="0" max={remaining} value={state.cantidad}
                         onChange={(e) => set({ cantidad: e.target.value })} /></td>
-                      <td><label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <td><label className="devoluciones-restock">
                         <input type="checkbox" checked={state.reingresaInventario}
-                          onChange={(e) => set({ reingresaInventario: e.target.checked })} />
+                          onChange={(e) => set({ reingresaInventario: e.target.checked })} />{" "}
                         Reingresar
                       </label></td>
                     </tr>;
                   })}</tbody>
                 </table>
               </div>
-              <div className="form-grid" style={{ marginTop: 16 }}>
+              <div className="devoluciones-form-body">
+              <div className="form-grid">
                 <div className="form-field">
-                  <label>Motivo</label>
-                  <input value={motivo} onChange={(e) => setMotivo(e.target.value)}
+                  <label htmlFor="devoluciones-motivo">Motivo</label>
+                  <input id="devoluciones-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)}
                     maxLength={255} required placeholder="Motivo de la devolución" />
                 </div>
                 <div className="form-field">
-                  <label>Método de reembolso a registrar</label>
-                  <select value={metodoReembolso} onChange={(e) => setMetodoReembolso(e.target.value)}>
+                  <label htmlFor="devoluciones-metodo">Método de reembolso a registrar</label>
+                  <select id="devoluciones-metodo" value={metodoReembolso} onChange={(e) => setMetodoReembolso(e.target.value)}>
                     <option value="EFECTIVO">Efectivo</option>
                     <option value="TARJETA">Tarjeta</option>
                     <option value="TRANSFERENCIA">Transferencia</option>
                   </select>
                 </div>
               </div>
-              <p>Los reembolsos por tarjeta o transferencia deben ejecutarse también en la terminal o banco. Solo el efectivo se descuenta automáticamente del turno de caja.</p>
-              <button className="btn-primary" disabled={cargando}>Autorizar y registrar devolución</button>
+              <p className="devoluciones-note">Los reembolsos por tarjeta o transferencia deben ejecutarse también en la terminal o banco. Solo el efectivo se descuenta automáticamente del turno de caja.</p>
+              <div className="devoluciones-actions">
+              <button type="submit" className="btn-primary" disabled={cargando}>Autorizar y registrar devolución</button>
+              </div>
+              </div>
             </form>
           </div>
 
           <div className="card">
             <div className="card-header"><h3 className="card-title">Devoluciones previas</h3></div>
-            <div style={{ overflowX: "auto" }}>
+            <div className="table-wrap devoluciones-table-wrap">
               <table className="table">
                 <thead><tr><th>Folio</th><th>Fecha</th><th>Motivo</th><th>Método</th><th>Autorizó</th><th>Total</th></tr></thead>
                 <tbody>{devoluciones.map((d) => (
@@ -221,11 +233,12 @@ export default function Devoluciones() {
                     <td>{money(d.totalReembolsado)}</td></tr>
                 ))}</tbody>
               </table>
-              {devoluciones.length === 0 && <p style={{ padding: 16 }}>Esta venta no tiene devoluciones.</p>}
+              {devoluciones.length === 0 && <div className="empty-state">Esta venta no tiene devoluciones.</div>}
             </div>
           </div>
         </>
       )}
+      </div>
     </Layout>
   );
 }

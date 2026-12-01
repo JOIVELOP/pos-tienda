@@ -35,6 +35,7 @@ class OfflineIntegrationTest {
     @Autowired OperacionOfflineRepository operaciones;
     @Autowired MovimientoCajaRepository movimientos;
     private Usuario usuario;
+    private String username;
     private Producto producto;
     private TurnoCaja turno;
     private OfflineDTO.Sesion sesion;
@@ -43,6 +44,7 @@ class OfflineIntegrationTest {
     void preparar() {
         usuario = new Usuario();
         usuario.setUsername(UUID.randomUUID().toString());
+        username = usuario.getUsername();
         usuario.setNombre("Caja");
         usuario.setApellido("Prueba");
         usuario.setPassword("test-only");
@@ -90,16 +92,16 @@ class OfflineIntegrationTest {
         var changed = new OfflineDTO.Operacion(request.id(), request.sesion(), request.dispositivo(),
                 request.secuencia(), request.captura(), request.tipo(), new BigDecimal("21.00"),
                 request.descripcion(), request.lineas());
-        assertThrows(BusinessException.class, () -> service.sincronizar(changed, usuario.getUsername()));
-        assertThrows(BusinessException.class, () -> service.sincronizar(
-                operacion(3, OfflineDTO.Tipo.APORTACION, "5.00"), usuario.getUsername()));
+        assertThrows(BusinessException.class, () -> service.sincronizar(changed, username));
+        var outOfOrder = operacion(3, OfflineDTO.Tipo.APORTACION, "5.00");
+        assertThrows(BusinessException.class, () -> service.sincronizar(outOfOrder, username));
         assertEquals(8, productos.findById(producto.getId()).orElseThrow().getStock());
     }
 
     @Test
     void invalidAmountRollsBackStockAndCanBeReconciledWithoutLosingSequence() {
         var invalid = operacion(1, OfflineDTO.Tipo.VENTA, "19.00");
-        assertThrows(BusinessException.class, () -> service.sincronizar(invalid, usuario.getUsername()));
+        assertThrows(BusinessException.class, () -> service.sincronizar(invalid, username));
         assertEquals(10, productos.findById(producto.getId()).orElseThrow().getStock());
         assertFalse(operaciones.existsById(invalid.id()));
         service.sincronizar(operacion(1, OfflineDTO.Tipo.VENTA, "20.00"), usuario.getUsername());
@@ -122,14 +124,30 @@ class OfflineIntegrationTest {
     }
 
     @Test
+    void contributionRetryDoesNotDuplicateCashAndNextWithdrawalUsesUpdatedBalance() {
+        var contribution = operacion(1, OfflineDTO.Tipo.APORTACION, "5.00");
+        var first = service.sincronizar(contribution, username);
+        var retry = service.sincronizar(contribution, username);
+        assertEquals(first, retry);
+
+        service.sincronizar(operacion(2, OfflineDTO.Tipo.RETIRO, "104.00"), username);
+        service.sincronizar(operacion(3, OfflineDTO.Tipo.CIERRE, "1.00"), username);
+
+        TurnoCaja cerrado = turnos.findById(turno.getId()).orElseThrow();
+        assertEquals(new BigDecimal("1.00"), cerrado.getEfectivoEsperado());
+        assertEquals(BigDecimal.ZERO.setScale(2), cerrado.getDiferencia());
+        assertEquals(2, movimientos.findByTurnoOrderByFechaAsc(turno).size());
+    }
+
+    @Test
     void otherDeviceCannotPrepareTheSameShift() {
-        assertThrows(BusinessException.class, () -> service.preparar(
-                new OfflineDTO.Preparar(UUID.randomUUID().toString()), usuario.getUsername()));
+        var preparar = new OfflineDTO.Preparar(UUID.randomUUID().toString());
+        assertThrows(BusinessException.class, () -> service.preparar(preparar, username));
         var request = operacion(1, OfflineDTO.Tipo.VENTA, "20.00");
         var otherDevice = new OfflineDTO.Operacion(request.id(), request.sesion(), UUID.randomUUID().toString(),
                 request.secuencia(), request.captura(), request.tipo(), request.monto(),
                 request.descripcion(), request.lineas());
-        assertThrows(BusinessException.class, () -> service.sincronizar(otherDevice, usuario.getUsername()));
+        assertThrows(BusinessException.class, () -> service.sincronizar(otherDevice, username));
     }
 
     @Test
@@ -137,7 +155,7 @@ class OfflineIntegrationTest {
         producto.setStock(1);
         productos.saveAndFlush(producto);
         var sale = operacion(1, OfflineDTO.Tipo.VENTA, "20.00");
-        assertThrows(BusinessException.class, () -> service.sincronizar(sale, usuario.getUsername()));
+        assertThrows(BusinessException.class, () -> service.sincronizar(sale, username));
         assertFalse(operaciones.existsById(sale.id()));
         assertEquals(1, productos.findById(producto.getId()).orElseThrow().getStock());
         assertEquals(0, ventas.findByUsuarioId(usuario.getId()).size());
@@ -145,11 +163,11 @@ class OfflineIntegrationTest {
 
     @Test
     void cashOutflowCannotExceedAvailableCashAndClosedSessionCannotAcceptNewOperations() {
-        assertThrows(BusinessException.class, () -> service.sincronizar(
-                operacion(1, OfflineDTO.Tipo.RETIRO, "100.01"), usuario.getUsername()));
+        var retiro = operacion(1, OfflineDTO.Tipo.RETIRO, "100.01");
+        assertThrows(BusinessException.class, () -> service.sincronizar(retiro, username));
         service.sincronizar(operacion(1, OfflineDTO.Tipo.CIERRE, "100.00"), usuario.getUsername());
-        assertThrows(BusinessException.class, () -> service.sincronizar(
-                operacion(2, OfflineDTO.Tipo.APORTACION, "1.00"), usuario.getUsername()));
+        var aportacion = operacion(2, OfflineDTO.Tipo.APORTACION, "1.00");
+        assertThrows(BusinessException.class, () -> service.sincronizar(aportacion, username));
     }
 
     @Test
@@ -158,7 +176,7 @@ class OfflineIntegrationTest {
         var expired = new OfflineDTO.Operacion(sale.id(), sale.sesion(), sale.dispositivo(),
                 sale.secuencia(), sesion.vence().plusSeconds(1), sale.tipo(), sale.monto(),
                 sale.descripcion(), sale.lineas());
-        assertThrows(BusinessException.class, () -> service.sincronizar(expired, usuario.getUsername()));
+        assertThrows(BusinessException.class, () -> service.sincronizar(expired, username));
         service.sincronizar(sale, usuario.getUsername());
     }
 }

@@ -2,6 +2,21 @@ import { useEffect, useState } from "react";
 import api from "../api/axios";
 import { Diario, leerDiario, pendientes, preparar, sincronizar } from "./diario";
 
+const estadoConexion = {
+  checking: { etiqueta: "Verificando…", mensaje: "Comprobando comunicación con el servidor." },
+  online: { etiqueta: "En línea", mensaje: "Conexión confirmada con el servidor del sistema." },
+  offline: { etiqueta: "Sin conexión", mensaje: "Sin comunicación con el servidor: conserva los pendientes en este equipo." },
+};
+
+function resumenDiario(diario: Diario | undefined): string {
+  if (!diario) return "Abre un turno online y prepara este navegador antes de un corte. Una caja por turno.";
+  let estado = "Cierre local registrado.";
+  if (!diario.sesion.cerrada) {
+    estado = `Autorizado hasta ${new Date(diario.sesion.vence).toLocaleString()}. Efectivo local: $${diario.sesion.efectivo.toFixed(2)}.`;
+  }
+  return `${pendientes(diario).length} pendientes. ${estado}`;
+}
+
 export default function PanelOffline() {
   const [diario, setDiario] = useState<Diario>();
   const [error, setError] = useState("");
@@ -97,28 +112,22 @@ export default function PanelOffline() {
           <summary className="offline-panel-heading">
             <strong>{diario ? `Diario ${diario.sesion.folioTurno}` : "Continuidad sin internet"}</strong>
             <span className={`offline-panel-status is-${estadoRed}`} aria-live="polite">
-              {estadoRed === "checking" ? "Verificando…" : estadoRed === "online" ? "En línea" : "Sin conexión"}
+              {estadoConexion[estadoRed].etiqueta}
             </span>
           </summary>
 
           <div className="offline-panel-content">
-            <p>{estadoRed === "checking"
-              ? "Comprobando comunicación con el servidor."
-              : estadoRed === "online"
-                ? "Conexión confirmada con el servidor del sistema."
-                : "Sin comunicación con el servidor: conserva los pendientes en este equipo."}</p>
-            <p>{diario ? `${pendientes(diario).length} pendientes. ${diario.sesion.cerrada ? "Cierre local registrado." :
-              `Autorizado hasta ${new Date(diario.sesion.vence).toLocaleString()}. Efectivo local: $${diario.sesion.efectivo.toFixed(2)}.`}`
-              : "Abre un turno online y prepara este navegador antes de un corte. Una caja por turno."}</p>
+            <p>{estadoConexion[estadoRed].mensaje}</p>
+            <p>{resumenDiario(diario)}</p>
             <p>En caja preparada: solo efectivo, precios base congelados y público en general.
               No borres los datos del navegador. La sincronización requiere el mismo empleado.
               La carga tras reiniciar sin red requiere el build de producción preparado online (no Vite dev).</p>
 
             <div className="offline-panel-actions">
-              <button className="offline-btn offline-btn-sync" disabled={ocupado} onClick={() => void accion(false)}>Sincronizar pendientes</button>
+              <button type="button" className="offline-btn offline-btn-sync" disabled={ocupado} onClick={() => void accion(false)}>Sincronizar pendientes</button>
               {(!diario || (diario.sesion.cerrada && !pendientes(diario).length)) &&
-                <button className="offline-btn offline-btn-prepare" disabled={ocupado} onClick={() => void accion(true)}>Preparar turno online</button>}
-              {diario && <button className="offline-btn offline-btn-export" onClick={exportar}>Exportar respaldo del diario</button>}
+                <button type="button" className="offline-btn offline-btn-prepare" disabled={ocupado} onClick={() => void accion(true)}>Preparar turno online</button>}
+              {diario && <button type="button" className="offline-btn offline-btn-export" onClick={exportar}>Exportar respaldo del diario</button>}
             </div>
 
             {diario && <details className="offline-panel-details">

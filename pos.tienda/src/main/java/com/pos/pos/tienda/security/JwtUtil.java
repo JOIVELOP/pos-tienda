@@ -9,7 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.security.Key;
-import java.util.Date;
+import java.time.Instant;
 @Component
 public class JwtUtil {
     @Value("${jwt.secret}")
@@ -23,11 +23,12 @@ public class JwtUtil {
     }
 
     public String generateToken(String username, String rol) {
+        Instant issuedAt = Instant.now();
         return Jwts.builder()
                 .setSubject(username)
                 .claim("rol", rol)
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + expiration))
+                .claim(Claims.ISSUED_AT, issuedAt.getEpochSecond())
+                .claim(Claims.EXPIRATION, issuedAt.plusMillis(expiration).getEpochSecond())
                 .signWith(getKey(), SignatureAlgorithm.HS256)
                 .compact();
     }

@@ -61,13 +61,51 @@ public class DevolucionServiceImpl implements DevolucionService {
             throw new BusinessException("Solo se pueden devolver artículos de ventas completadas");
         }
 
+        var reembolsables = ImportesReembolso.porDetalle(venta);
+        BigDecimal reembolsadoAntes = devolucionRepository.findByVentaIdOrderByFechaAsc(venta.getId())
+                .stream().map(DevolucionVenta::getTotalReembolsado)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         Map<Long, DetalleVenta> detallesVenta = new HashMap<>();
         for (DetalleVenta detalle : venta.getDetalles()) {
             detallesVenta.put(detalle.getId(), detalle);
         }
-        Set<Long> idsDetalle = new HashSet<>();
         Map<Long, Integer> cantidadesDevueltas = new HashMap<>();
         Map<Long, BigDecimal> importesDevueltos = new HashMap<>();
+        cargarDevolucionesAnteriores(request, detallesVenta, cantidadesDevueltas, importesDevueltos);
+        Map<Long, Integer> cantidadesReingresar = new TreeMap<>();
+        Map<Long, BigDecimal> montoPorDetalle = calcularImportes(request, detallesVenta,
+                reembolsables, cantidadesDevueltas, importesDevueltos, cantidadesReingresar);
+        BigDecimal total = montoPorDetalle.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        validarTotalReembolso(venta, reembolsadoAntes, total);
+        validarEfectivo(request, turno, total);
+        Map<Long, Producto> productosReingresados = reingresarProductos(cantidadesReingresar);
+
+        DevolucionVenta devolucion = new DevolucionVenta();
+        devolucion.setFolio("TMP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+        devolucion.setFecha(LocalDateTime.now(java.time.ZoneId.systemDefault()));
+        devolucion.setMotivo(request.getMotivo().trim());
+        devolucion.setMetodoReembolso(request.getMetodoReembolso());
+        devolucion.setTotalReembolsado(total);
+        devolucion.setVenta(venta);
+        devolucion.setUsuario(usuario);
+        devolucion.setTurnoCaja(turno);
+        agregarLineas(devolucion, request, detallesVenta, montoPorDetalle);
+
+        productosReingresados.values().forEach(productoRepository::save);
+        devolucionRepository.saveAndFlush(devolucion);
+        devolucion.setFolio(String.format("DEV-%010d", devolucion.getId()));
+        devolucionRepository.save(devolucion);
+        registrarSalidaEfectivo(devolucion);
+        log.info("Devolución registrada: folio={}, venta={}, usuario={}, total={}, método={}",
+                devolucion.getFolio(), venta.getFolio(), username, total,
+                devolucion.getMetodoReembolso());
+        return toDTO(devolucion);
+    }
+
+    private void cargarDevolucionesAnteriores(DevolucionDTO.CrearRequest request,
+            Map<Long, DetalleVenta> detallesVenta, Map<Long, Integer> cantidadesDevueltas,
+            Map<Long, BigDecimal> importesDevueltos) {
+        Set<Long> idsDetalle = new HashSet<>();
         for (DevolucionDTO.LineaRequest lineaRequest : request.getLineas()) {
             if (lineaRequest.getIdDetalleVenta() == null || lineaRequest.getCantidad() == null
                     || lineaRequest.getCantidad() <= 0 || lineaRequest.getReingresaInventario() == null
@@ -85,11 +123,13 @@ public class DevolucionServiceImpl implements DevolucionService {
                         anterior.getMontoReembolsado(), BigDecimal::add);
             }
         }
+    }
 
-        Map<Long, Producto> productosReingresados = new TreeMap<>();
-        Map<Long, Integer> cantidadesReingresar = new TreeMap<>();
+    private Map<Long, BigDecimal> calcularImportes(DevolucionDTO.CrearRequest request,
+            Map<Long, DetalleVenta> detallesVenta, Map<DetalleVenta, BigDecimal> reembolsables,
+            Map<Long, Integer> cantidadesDevueltas, Map<Long, BigDecimal> importesDevueltos,
+            Map<Long, Integer> cantidadesReingresar) {
         Map<Long, BigDecimal> montoPorDetalle = new LinkedHashMap<>();
-        BigDecimal total = BigDecimal.ZERO;
         for (DevolucionDTO.LineaRequest lineaRequest : request.getLineas()) {
             DetalleVenta detalle = detallesVenta.get(lineaRequest.getIdDetalleVenta());
             int devueltoAntes = cantidadesDevueltas.getOrDefault(detalle.getId(), 0);
@@ -98,7 +138,7 @@ public class DevolucionServiceImpl implements DevolucionService {
                 throw new BusinessException("La cantidad excede lo que queda por devolver de "
                         + detalle.getProducto().getNombre());
             }
-            BigDecimal importeRestante = detalle.getSubtotal().subtract(
+            BigDecimal importeRestante = reembolsables.get(detalle).subtract(
                     importesDevueltos.getOrDefault(detalle.getId(), BigDecimal.ZERO));
             BigDecimal importe;
             if (lineaRequest.getCantidad() == cantidadRestante) {
@@ -111,16 +151,25 @@ public class DevolucionServiceImpl implements DevolucionService {
                 throw new BusinessException("El artículo no tiene saldo reembolsable");
             }
             montoPorDetalle.put(detalle.getId(), importe);
-            total = total.add(importe);
             if (Boolean.TRUE.equals(lineaRequest.getReingresaInventario())) {
                 cantidadesReingresar.merge(detalle.getProducto().getId(),
                         lineaRequest.getCantidad(), Math::addExact);
             }
         }
+        return montoPorDetalle;
+    }
 
+    private void validarTotalReembolso(Venta venta, BigDecimal reembolsadoAntes, BigDecimal total) {
         if (total.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("El monto de la devolución debe ser mayor a cero");
         }
+        if (reembolsadoAntes.add(total).compareTo(venta.getTotal()) > 0) {
+            log.warn("Reembolso rechazado: excede el total cobrado, venta={}", venta.getId());
+            throw new BusinessException("El reembolso acumulado excede el total cobrado; requiere conciliacion");
+        }
+    }
+
+    private void validarEfectivo(DevolucionDTO.CrearRequest request, TurnoCaja turno, BigDecimal total) {
         if (request.getMetodoReembolso() == Venta.MetodoPago.EFECTIVO) {
             BigDecimal cashSales = zeroIfNull(ventaRepository.sumCashSalesByTurnoId(turno.getId()));
             BigDecimal entries = zeroIfNull(movimientoCajaRepository.sumMontoByTurnoAndTipo(
@@ -132,7 +181,10 @@ public class DevolucionServiceImpl implements DevolucionService {
                 throw new BusinessException("El efectivo disponible en caja es insuficiente para este reembolso");
             }
         }
+    }
 
+    private Map<Long, Producto> reingresarProductos(Map<Long, Integer> cantidadesReingresar) {
+        Map<Long, Producto> productosReingresados = new TreeMap<>();
         cantidadesReingresar.forEach((productId, quantity) -> {
             Producto producto = productoRepository.findByIdForUpdate(productId)
                     .orElseThrow(() -> new BusinessException("Producto no encontrado: " + productId));
@@ -143,16 +195,11 @@ public class DevolucionServiceImpl implements DevolucionService {
             }
             productosReingresados.put(productId, producto);
         });
+        return productosReingresados;
+    }
 
-        DevolucionVenta devolucion = new DevolucionVenta();
-        devolucion.setFolio("TMP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
-        devolucion.setFecha(LocalDateTime.now());
-        devolucion.setMotivo(request.getMotivo().trim());
-        devolucion.setMetodoReembolso(request.getMetodoReembolso());
-        devolucion.setTotalReembolsado(total);
-        devolucion.setVenta(venta);
-        devolucion.setUsuario(usuario);
-        devolucion.setTurnoCaja(turno);
+    private void agregarLineas(DevolucionVenta devolucion, DevolucionDTO.CrearRequest request,
+            Map<Long, DetalleVenta> detallesVenta, Map<Long, BigDecimal> montoPorDetalle) {
         for (DevolucionDTO.LineaRequest lineaRequest : request.getLineas()) {
             LineaDevolucion linea = new LineaDevolucion();
             linea.setDevolucion(devolucion);
@@ -162,28 +209,21 @@ public class DevolucionServiceImpl implements DevolucionService {
             linea.setMontoReembolsado(montoPorDetalle.get(lineaRequest.getIdDetalleVenta()));
             devolucion.getLineas().add(linea);
         }
+    }
 
-        productosReingresados.values().forEach(productoRepository::save);
-        devolucionRepository.saveAndFlush(devolucion);
-        devolucion.setFolio(String.format("DEV-%010d", devolucion.getId()));
-        devolucionRepository.save(devolucion);
-
-        if (request.getMetodoReembolso() == Venta.MetodoPago.EFECTIVO) {
+    private void registrarSalidaEfectivo(DevolucionVenta devolucion) {
+        if (devolucion.getMetodoReembolso() == Venta.MetodoPago.EFECTIVO) {
             MovimientoCaja movimiento = new MovimientoCaja();
             movimiento.setTipo(MovimientoCaja.Tipo.SALIDA);
             movimiento.setConcepto("DEVOLUCION");
             movimiento.setDescripcion("Reembolso " + devolucion.getFolio()
-                    + " de venta " + venta.getFolio());
-            movimiento.setMonto(total);
-            movimiento.setFecha(LocalDateTime.now());
-            movimiento.setTurno(turno);
-            movimiento.setUsuario(usuario);
+                    + " de venta " + devolucion.getVenta().getFolio());
+            movimiento.setMonto(devolucion.getTotalReembolsado());
+            movimiento.setFecha(LocalDateTime.now(java.time.ZoneId.systemDefault()));
+            movimiento.setTurno(devolucion.getTurnoCaja());
+            movimiento.setUsuario(devolucion.getUsuario());
             movimientoCajaRepository.save(movimiento);
         }
-        log.info("Devolución registrada: folio={}, venta={}, usuario={}, total={}, método={}",
-                devolucion.getFolio(), venta.getFolio(), username, total,
-                devolucion.getMetodoReembolso());
-        return toDTO(devolucion);
     }
 
     @Override

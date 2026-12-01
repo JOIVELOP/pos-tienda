@@ -17,7 +17,7 @@ public class RecepcionCompra {
     private String folio;
 
     @Column(nullable = false)
-    private LocalDateTime fecha = LocalDateTime.now();
+    private LocalDateTime fecha = LocalDateTime.now(java.time.ZoneId.systemDefault());
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "id_compra", nullable = false)

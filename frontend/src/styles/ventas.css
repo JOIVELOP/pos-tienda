@@ -306,3 +306,97 @@
 }
 .ventas-promo-price { color: #16a34a; }
 .ventas-original-price { color: #94a3b8; font-size: 11px; text-decoration: line-through; }
+
+.ventas-recientes {
+  margin-top: 24px;
+}
+
+.ventas-recientes .card-header {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.ventas-recientes-note {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ventas-recientes-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ventas-recientes-table {
+  min-width: 1050px;
+}
+
+.ventas-recientes-folio {
+  white-space: nowrap;
+  user-select: all;
+}
+
+.ventas-recientes-total {
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.ventas-recientes-items {
+  min-width: 150px;
+  max-width: 260px;
+}
+
+.ventas-recientes-items summary {
+  cursor: pointer;
+  color: #4f46e5;
+  font-weight: 600;
+}
+
+.ventas-recientes-items ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ventas-recientes-state {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ventas-recientes-state.is-completed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.ventas-recientes-status {
+  padding: 32px 20px;
+  color: #64748b;
+  text-align: center;
+}
+
+.ventas-recientes-error {
+  color: #b91c1c;
+}
+
+.ventas-recientes a.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ventas-product-card {
+    transition: none;
+  }
+
+  .ventas-product-card:hover {
+    transform: none;
+  }
+}

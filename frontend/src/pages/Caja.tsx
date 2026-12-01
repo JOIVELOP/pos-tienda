@@ -58,6 +58,60 @@ function errorText(error: unknown) {
   return response?.data?.error || (error instanceof Error ? error.message : "No fue posible completar la operación.");
 }
 
+function claseDiferencia(diferencia: number) {
+  if (diferencia === 0) return "is-ok";
+  return diferencia > 0 ? "is-over" : "is-under";
+}
+
+function DiferenciaCaja({ diferencia }: Readonly<{ diferencia: number | null }>) {
+  if (diferencia === null) return null;
+  return (
+    <div className={`caja-diff ${claseDiferencia(diferencia)}`} aria-live="polite">
+      {diferencia === 0 && <>La caja cuadra con lo esperado.</>}
+      {diferencia > 0 && <>Sobran <strong>{money(diferencia)}</strong> respecto a lo esperado.</>}
+      {diferencia < 0 && <>Faltan <strong>{money(Math.abs(diferencia))}</strong> respecto a lo esperado.</>}
+    </div>
+  );
+}
+
+function TurnosAnteriores({ turnos }: Readonly<{ turnos: readonly Turno[] }>) {
+  return (
+    <section className="caja-panel">
+      <h2>Turnos anteriores</h2>
+      <div className="caja-table-wrap">
+        <table className="caja-table">
+          <thead>
+            <tr>
+              <th>Folio</th><th>Empleado</th><th>Apertura</th><th>Cierre</th>
+              <th className="num">Esperado</th><th className="num">Contado</th><th className="num">Diferencia</th>
+            </tr>
+          </thead>
+          <tbody>
+            {turnos.map((t) => {
+              const dif = t.diferencia || 0;
+              let clase = "";
+              if (dif > 0) clase = "is-over";
+              if (dif < 0) clase = "is-out";
+              return (
+                <tr key={t.id}>
+                  <td>{t.folio}</td><td>{t.usuarioApertura}</td><td>{fechaHora(t.apertura)}</td>
+                  <td>{t.cierre ? fechaHora(t.cierre) : "—"}</td>
+                  <td className="num">{money(t.efectivoEsperado)}</td>
+                  <td className="num">{money(t.efectivoContado || 0)}</td>
+                  <td className={`num ${clase}`}>{money(dif)}</td>
+                </tr>
+              );
+            })}
+            {turnos.length === 0 && (
+              <tr><td colSpan={7} className="caja-empty">Todavía no hay turnos cerrados.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export default function Caja() {
   const [turno, setTurno] = useState<Turno | null>(null);
   const [historial, setHistorial] = useState<Turno[]>([]);
@@ -204,7 +258,7 @@ export default function Caja() {
               <section className="caja-panel caja-open">
                 <h2>Abrir turno</h2>
                 <p className="caja-panel-sub">Indica cuánto efectivo hay en el cajón para empezar.</p>
-                <form onSubmit={abrir}>
+                <form onSubmit={(event) => void abrir(event)}>
                   <div className="caja-field">
                     <label htmlFor="caja-fondo">Fondo inicial</label>
                     <div className="caja-money">
@@ -213,7 +267,7 @@ export default function Caja() {
                              value={fondoInicial} onChange={(e) => setFondoInicial(e.target.value)} required />
                     </div>
                   </div>
-                  <button className="caja-btn is-block" disabled={cargando}>Abrir caja</button>
+                  <button type="submit" className="caja-btn is-block" disabled={cargando}>Abrir caja</button>
                 </form>
               </section>
           ) : (
@@ -250,15 +304,18 @@ export default function Caja() {
                   <section className="caja-panel">
                     <h2>Registrar movimiento</h2>
                     <p className="caja-panel-sub">Dinero que entra o sale del cajón fuera de las ventas.</p>
-                    <form onSubmit={registrarMovimiento}>
+                    <form onSubmit={(event) => void registrarMovimiento(event)}>
                       <fieldset disabled={!abierto}>
                         <div className="caja-field">
-                          <div className="caja-seg" role="group" aria-label="Tipo de movimiento">
+                          <fieldset>
+                            <legend>Tipo de movimiento</legend>
+                            <div className="caja-seg">
                             <button type="button" className="is-out" aria-pressed={tipo === "SALIDA"}
                                     onClick={() => cambiarTipo("SALIDA")}>Salida</button>
                             <button type="button" className="is-in" aria-pressed={tipo === "ENTRADA"}
                                     onClick={() => cambiarTipo("ENTRADA")}>Entrada</button>
-                          </div>
+                            </div>
+                          </fieldset>
                         </div>
                         <div className="caja-field">
                           <label htmlFor="caja-concepto">Concepto</label>
@@ -282,14 +339,14 @@ export default function Caja() {
                           </div>
                         </div>
                       </fieldset>
-                      <button className="caja-btn" disabled={cargando || !abierto}>Guardar movimiento</button>
+                      <button type="submit" className="caja-btn" disabled={cargando || !abierto}>Guardar movimiento</button>
                     </form>
                   </section>
 
                   <section className="caja-panel">
                     <h2>Cerrar turno</h2>
                     <p className="caja-panel-sub">Cuenta el efectivo del cajón antes de cerrar.</p>
-                    <form onSubmit={cerrar}>
+                    <form onSubmit={(event) => void cerrar(event)}>
                       <fieldset disabled={!abierto}>
                         <div className="caja-field">
                           <label htmlFor="caja-contado">Efectivo contado</label>
@@ -300,17 +357,8 @@ export default function Caja() {
                           </div>
                         </div>
                       </fieldset>
-                      {diferenciaVivo !== null && (
-                          <div
-                              className={`caja-diff ${diferenciaVivo === 0 ? "is-ok" : diferenciaVivo > 0 ? "is-over" : "is-under"}`}
-                              aria-live="polite"
-                          >
-                            {diferenciaVivo === 0 && <>La caja cuadra con lo esperado.</>}
-                            {diferenciaVivo > 0 && <>Sobran <strong>{money(diferenciaVivo)}</strong> respecto a lo esperado.</>}
-                            {diferenciaVivo < 0 && <>Faltan <strong>{money(Math.abs(diferenciaVivo))}</strong> respecto a lo esperado.</>}
-                          </div>
-                      )}
-                      <button className="caja-btn" disabled={cargando || !abierto}>
+                      <DiferenciaCaja diferencia={diferenciaVivo} />
+                      <button type="submit" className="caja-btn" disabled={cargando || !abierto}>
                         {modoDiario ? "Guardar cierre provisional" : "Cerrar y conciliar"}
                       </button>
                     </form>
@@ -348,38 +396,7 @@ export default function Caja() {
               </>
           )}
 
-          <section className="caja-panel">
-            <h2>Turnos anteriores</h2>
-            <div className="caja-table-wrap">
-              <table className="caja-table">
-                <thead>
-                <tr>
-                  <th>Folio</th><th>Empleado</th><th>Apertura</th><th>Cierre</th>
-                  <th className="num">Esperado</th><th className="num">Contado</th><th className="num">Diferencia</th>
-                </tr>
-                </thead>
-                <tbody>
-                {cerrados.map((t) => {
-                  const dif = t.diferencia || 0;
-                  return (
-                      <tr key={t.id}>
-                        <td>{t.folio}</td>
-                        <td>{t.usuarioApertura}</td>
-                        <td>{fechaHora(t.apertura)}</td>
-                        <td>{t.cierre ? fechaHora(t.cierre) : "—"}</td>
-                        <td className="num">{money(t.efectivoEsperado)}</td>
-                        <td className="num">{money(t.efectivoContado || 0)}</td>
-                        <td className={`num ${dif > 0 ? "is-over" : dif < 0 ? "is-out" : ""}`}>{money(dif)}</td>
-                      </tr>
-                  );
-                })}
-                {cerrados.length === 0 && (
-                    <tr><td colSpan={7} className="caja-empty">Todavía no hay turnos cerrados.</td></tr>
-                )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <TurnosAnteriores turnos={cerrados} />
         </div>
       </Layout>
   );

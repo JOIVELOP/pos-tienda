@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -106,7 +107,7 @@ public class TurnoCajaServiceImpl implements TurnoCajaService {
         movimiento.setConcepto(request.getConcepto().trim().toUpperCase());
         movimiento.setDescripcion(request.getDescripcion().trim());
         movimiento.setMonto(request.getMonto());
-        movimiento.setFecha(LocalDateTime.now());
+        movimiento.setFecha(LocalDateTime.now(ZoneId.systemDefault()));
         movimiento.setTurno(turno);
         movimiento.setUsuario(usuario);
         movimientoRepository.save(movimiento);
@@ -130,7 +131,7 @@ public class TurnoCajaServiceImpl implements TurnoCajaService {
 
         BigDecimal esperado = calcularEfectivoEsperado(turno);
 
-        turno.setCierre(LocalDateTime.now());
+        turno.setCierre(LocalDateTime.now(ZoneId.systemDefault()));
         turno.setEfectivoEsperado(esperado);
         turno.setEfectivoContado(request.getEfectivoContado());
         turno.setDiferencia(request.getEfectivoContado().subtract(esperado));

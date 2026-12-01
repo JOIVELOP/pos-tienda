@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Layout from "../layout/Layout";
+import Modal from "../components/Modal";
 import api from "../api/axios";
 
 interface Categoria { id: number; nombre: string; }
@@ -20,6 +21,65 @@ const EMPTY: Producto = {
   id: 0, codigo: "", nombre: "", precioVenta: 0,
   precioCompra: 0, stock: 0, stockMinimo: 0, activo: true,
 };
+
+interface ListadoProps {
+  readonly productos: readonly Producto[];
+  readonly cargando: boolean;
+  readonly busqueda: string;
+  readonly onEditar: (producto: Producto) => void;
+  readonly onEliminar: (id: number) => void;
+}
+
+function ListadoProductos({ productos, cargando, busqueda, onEditar, onEliminar }: ListadoProps) {
+  if (cargando) {
+    return <tr><td colSpan={6} className="productos-loading-state">
+      <span className="productos-loading-spinner" aria-hidden="true" />{" "}
+      Cargando productos...
+    </td></tr>;
+  }
+  if (productos.length === 0) {
+    return <tr><td colSpan={6} className="productos-empty-state">
+      <span className="productos-empty-icon" aria-hidden="true">⌕</span>
+      <strong>{busqueda.trim() ? "No se encontraron coincidencias" : "No hay productos registrados"}</strong>
+      <small>{busqueda.trim() ? `No existen productos para “${busqueda.trim()}”.` : "Agrega el primer producto al catálogo."}</small>
+    </td></tr>;
+  }
+  return <>{productos.map((p) => {
+    const stockBajo = p.stock <= p.stockMinimo;
+    return (
+      <tr key={p.id}>
+        <td><div className="producto-name-cell">
+          <strong>{p.nombre}</strong>
+          {p.codigo && <code>SKU · {p.codigo}</code>}
+        </div></td>
+        <td>{p.nombreCategoria || "Sin categoría"}</td>
+        <td><strong className="producto-price">${p.precioVenta?.toFixed(2)}</strong></td>
+        <td><div className={`producto-stock-cell ${stockBajo ? "is-low" : ""}`}>
+          <span className="producto-stock-number">{p.stock}</span>
+          {stockBajo && <span className="producto-low-stock"><span aria-hidden="true">⚠</span>{" "}Bajo</span>}
+        </div></td>
+        <td><span className={`producto-status ${p.activo ? "is-active" : "is-inactive"}`}>
+          <span aria-hidden="true" />{" "}{p.activo ? "Activo" : "Inactivo"}
+        </span></td>
+        <td><div className="table-actions productos-actions">
+          <button type="button" className="producto-action producto-action-edit" onClick={() => onEditar(p)}>
+            <span aria-hidden="true">✎</span>{" "}Editar
+          </button>
+          <button type="button" className="producto-action producto-action-delete" onClick={() => onEliminar(p.id)}>
+            <span aria-hidden="true">♲</span>{" "}Eliminar
+          </button>
+        </div></td>
+      </tr>
+    );
+  })}</>;
+}
+
+function actualizarCatalogo(actuales: Producto[], guardado: Producto, editando: boolean) {
+  if (!editando) {
+    return [guardado, ...actuales];
+  }
+  return actuales.map((producto) => producto.id === guardado.id ? guardado : producto);
+}
 
 export default function Productos() {
   const [productos, setProductos] = useState<Producto[]>([]);
@@ -58,19 +118,7 @@ export default function Productos() {
     }
   };
 
-  useEffect(() => { cargar(); }, []);
-
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setModal(false);
-        setConfirmar(false);
-        setConfirmarEliminar(null);
-      }
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, []);
+  useEffect(() => { void cargar(); }, []);
 
   const filtrados = productos.filter((p) =>
     p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -89,22 +137,65 @@ export default function Productos() {
   const abrirNuevo = () => { setForm(EMPTY); setEditando(false); setErrors({ nombre: "", precioVenta: "" }); setModal(true); };
   const abrirEditar = (p: Producto) => { setForm(p); setEditando(true); setErrors({ nombre: "", precioVenta: "" }); setModal(true); };
 
-  const guardar = () => { if (!validate()) return; setConfirmar(true); };
+  const guardar = () => {
+    if (!validate()) {
+      return;
+    }
+    setConfirmar(true);
+  };
 
   const guardarDatos = async () => {
     if (editando) {
-      const response = await api.put(`/productos/${form.id}`, form);
-      return response.data as Producto;
+      const response = await api.put<Producto>(`/productos/${form.id}`, form);
+      return response.data;
     }
 
-    const response = await api.post("/productos", form);
-    return response.data as Producto;
+    const response = await api.post<Producto>("/productos", form);
+    return response.data;
   };
 
   const eliminarDatos = async () => {
-    if (!confirmarEliminar) return;
+    if (!confirmarEliminar) {
+      return;
+    }
     await api.delete(`/productos/${confirmarEliminar}`);
   };
+
+  const confirmarGuardado = async () => {
+    setLoading(true);
+    try {
+      await new Promise((r) => setTimeout(r, 500));
+      const productoGuardado = await guardarDatos();
+      setProductos((actuales) => actualizarCatalogo(actuales, productoGuardado, editando));
+      showToast(editando ? "Producto actualizado correctamente" : "Producto creado correctamente");
+      setConfirmar(false);
+      setModal(false);
+      await cargar();
+    } catch {
+      showToast("No se pudo guardar el producto", "error");
+      setConfirmar(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmarBorrado = async () => {
+    setLoading(true);
+    try {
+      await new Promise((r) => setTimeout(r, 500));
+      await eliminarDatos();
+      setProductos((actuales) => actuales.filter((producto) => producto.id !== confirmarEliminar));
+      showToast("Producto eliminado");
+      setConfirmarEliminar(null);
+      await cargar();
+    } catch {
+      showToast("No se pudo eliminar el producto", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resultadosLabel = `${filtrados.length} resultado${filtrados.length === 1 ? "" : "s"}`;
 
   return (
     <Layout>
@@ -118,12 +209,12 @@ export default function Productos() {
           <div className="productos-card-heading">
             <h3 className="card-title">Catálogo</h3>
             <span className="productos-result-count">
-              {cargandoListado ? "Cargando…" : `${filtrados.length} resultado${filtrados.length === 1 ? "" : "s"}`}
+              {cargandoListado ? "Cargando…" : resultadosLabel}
             </span>
           </div>
           <div className="toolbar productos-toolbar">
-            <input className="search-input productos-search" placeholder="Buscar producto..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
-            <button className="productos-new-button" onClick={abrirNuevo}>+ Nuevo producto</button>
+            <input aria-label="Buscar producto" className="search-input productos-search" placeholder="Buscar producto..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+            <button type="button" className="productos-new-button" onClick={abrirNuevo}>+ Nuevo producto</button>
           </div>
         </div>
 
@@ -136,59 +227,8 @@ export default function Productos() {
               </tr>
             </thead>
             <tbody>
-              {cargandoListado ? (
-                <tr>
-                  <td colSpan={6} className="productos-loading-state">
-                    <span className="productos-loading-spinner" aria-hidden="true" />
-                    Cargando productos...
-                  </td>
-                </tr>
-              ) : filtrados.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="productos-empty-state">
-                    <span className="productos-empty-icon" aria-hidden="true">⌕</span>
-                    <strong>{busqueda.trim() ? "No se encontraron coincidencias" : "No hay productos registrados"}</strong>
-                    <small>{busqueda.trim() ? `No existen productos para “${busqueda.trim()}”.` : "Agrega el primer producto al catálogo."}</small>
-                  </td>
-                </tr>
-              ) : (
-                filtrados.map((p) => {
-                  const stockBajo = p.stock <= p.stockMinimo;
-                  return (
-                    <tr key={p.id}>
-                      <td>
-                        <div className="producto-name-cell">
-                          <strong>{p.nombre}</strong>
-                          {p.codigo && <code>SKU · {p.codigo}</code>}
-                        </div>
-                      </td>
-                      <td>{p.nombreCategoria || "Sin categoría"}</td>
-                      <td><strong className="producto-price">${p.precioVenta?.toFixed(2)}</strong></td>
-                      <td>
-                        <div className={`producto-stock-cell ${stockBajo ? "is-low" : ""}`}>
-                          <span className="producto-stock-number">{p.stock}</span>
-                          {stockBajo && <span className="producto-low-stock"><span aria-hidden="true">⚠</span> Bajo</span>}
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`producto-status ${p.activo ? "is-active" : "is-inactive"}`}>
-                          <span aria-hidden="true" />{p.activo ? "Activo" : "Inactivo"}
-                        </span>
-                      </td>
-                      <td>
-                        <div className="table-actions productos-actions">
-                          <button className="producto-action producto-action-edit" onClick={() => abrirEditar(p)}>
-                            <span aria-hidden="true">✎</span> Editar
-                          </button>
-                          <button className="producto-action producto-action-delete" onClick={() => setConfirmarEliminar(p.id)}>
-                            <span aria-hidden="true">♲</span> Eliminar
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
+              <ListadoProductos productos={filtrados} cargando={cargandoListado} busqueda={busqueda}
+                onEditar={abrirEditar} onEliminar={setConfirmarEliminar} />
             </tbody>
           </table>
         </div>
@@ -196,43 +236,44 @@ export default function Productos() {
 
       {/* MODAL FORM */}
       {modal && (
-        <div className="modal-overlay" onClick={() => setModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal label={editando ? "Editar producto" : "Nuevo producto"} onClose={() => setModal(false)}>
             <div className="modal-header">
               <h3>{editando ? "Editar producto" : "Nuevo producto"}</h3>
-              <button className="modal-close" onClick={() => setModal(false)}>✕</button>
+              <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setModal(false)}>✕</button>
             </div>
             <div className="modal-body">
+              {toast && toastTipo === "error" && <p role="alert">{toast}</p>}
               <div className="form-grid">
                 <div className="form-field">
-                  <label>Nombre *</label>
-                  <input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Nombre del producto" className={errors.nombre ? "input-error" : ""} />
+                  <label htmlFor="producto-nombre">Nombre *</label>
+                  <input id="producto-nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Nombre del producto" className={errors.nombre ? "input-error" : ""} />
                   {errors.nombre && <span className="error">{errors.nombre}</span>}
                 </div>
                 <div className="form-field">
-                  <label>Código de barras</label>
-                  <input value={form.codigo} onChange={(e) => setForm({ ...form, codigo: e.target.value })} placeholder="Ej. 7501000..." />
+                  <label htmlFor="producto-codigo">Código de barras</label>
+                  <input id="producto-codigo" value={form.codigo} onChange={(e) => setForm({ ...form, codigo: e.target.value })} placeholder="Ej. 7501000..." />
                 </div>
                 <div className="form-field">
-                  <label>Precio venta *</label>
-                  <input type="number" value={form.precioVenta} onChange={(e) => setForm({ ...form, precioVenta: +e.target.value })} className={errors.precioVenta ? "input-error" : ""} />
+                  <label htmlFor="producto-precio-venta">Precio venta *</label>
+                  <input id="producto-precio-venta" type="number" value={form.precioVenta} onChange={(e) => setForm({ ...form, precioVenta: +e.target.value })} className={errors.precioVenta ? "input-error" : ""} />
                   {errors.precioVenta && <span className="error">{errors.precioVenta}</span>}
                 </div>
                 <div className="form-field">
-                  <label>Precio compra</label>
-                  <input type="number" value={form.precioCompra} onChange={(e) => setForm({ ...form, precioCompra: +e.target.value })} />
+                  <label htmlFor="producto-precio-compra">Precio compra</label>
+                  <input id="producto-precio-compra" type="number" value={form.precioCompra} onChange={(e) => setForm({ ...form, precioCompra: +e.target.value })} />
                 </div>
                 <div className="form-field">
-                  <label>Stock inicial</label>
-                  <input type="number" value={form.stock} onChange={(e) => setForm({ ...form, stock: +e.target.value })} />
+                  <label htmlFor="producto-stock">Stock inicial</label>
+                  <input id="producto-stock" type="number" value={form.stock} onChange={(e) => setForm({ ...form, stock: +e.target.value })} />
                 </div>
                 <div className="form-field">
-                  <label>Stock mínimo</label>
-                  <input type="number" value={form.stockMinimo} onChange={(e) => setForm({ ...form, stockMinimo: +e.target.value })} />
+                  <label htmlFor="producto-stock-minimo">Stock mínimo</label>
+                  <input id="producto-stock-minimo" type="number" value={form.stockMinimo} onChange={(e) => setForm({ ...form, stockMinimo: +e.target.value })} />
                 </div>
                 <div className="form-field">
-                  <label>Categoría</label>
+                  <label htmlFor="producto-categoria">Categoría</label>
                   <select
+                    id="producto-categoria"
                     value={form.idCategoria ?? ""}
                     onChange={(e) => setForm({
                       ...form,
@@ -246,17 +287,15 @@ export default function Productos() {
               </div>
             </div>
             <div className="modal-footer">
-              <button className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
-              <button className="btn-primary" onClick={guardar}>Guardar</button>
+              <button type="button" className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
+              <button type="button" className="btn-primary" onClick={guardar}>Guardar</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* CONFIRMAR GUARDAR */}
       {confirmar && (
-        <div className="modal-overlay">
-          <div className="modal small">
+        <Modal label="Confirmar guardado del producto" className="modal small" onClose={() => setConfirmar(false)}>
             {!loading ? (
               <>
                 <div className="modal-header">
@@ -268,26 +307,8 @@ export default function Productos() {
                   </p>
                 </div>
                 <div className="modal-footer">
-                  <button className="btn-secondary" onClick={() => setConfirmar(false)}>Cancelar</button>
-                  <button className="btn-primary" onClick={async () => {
-                    setLoading(true);
-                    await new Promise((r) => setTimeout(r, 500));
-                    try {
-                      const productoGuardado = await guardarDatos();
-                      setProductos((actuales) => editando
-                        ? actuales.map((producto) => producto.id === productoGuardado.id ? productoGuardado : producto)
-                        : [productoGuardado, ...actuales]);
-                      showToast(editando ? "Producto actualizado correctamente" : "Producto creado correctamente");
-                      setConfirmar(false);
-                      setModal(false);
-                      await cargar();
-                    } catch {
-                      showToast("No se pudo guardar el producto", "error");
-                      setConfirmar(false);
-                    } finally {
-                      setLoading(false);
-                    }
-                  }}>Confirmar</button>
+                  <button type="button" className="btn-secondary" onClick={() => setConfirmar(false)}>Cancelar</button>
+                  <button type="button" className="btn-primary" onClick={() => void confirmarGuardado()}>Confirmar</button>
                 </div>
               </>
             ) : (
@@ -296,42 +317,32 @@ export default function Productos() {
                 <p>Guardando producto...</p>
               </div>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* CONFIRMAR ELIMINAR */}
       {confirmarEliminar && (
-        <div className="modal-overlay" onClick={() => !loading && setConfirmarEliminar(null)}>
-          <div className="modal small producto-delete-modal" onClick={(e) => e.stopPropagation()}>
+        <Modal label="Eliminar producto" className="modal small producto-delete-modal"
+          onClose={() => {
+            if (!loading) {
+              setConfirmarEliminar(null);
+            }
+          }}>
+            {toast && toastTipo === "error" && <p role="alert">{toast}</p>}
             {!loading ? (
               <>
                 <div className="producto-delete-icon" aria-hidden="true">♲</div>
                 <div className="modal-header producto-delete-header">
                   <h3>Eliminar producto</h3>
-                  <button className="modal-close" onClick={() => setConfirmarEliminar(null)}>✕</button>
+                  <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setConfirmarEliminar(null)}>✕</button>
                 </div>
                 <div className="modal-body producto-delete-body">
                   <p>¿Deseas eliminar este producto?</p>
                   <span>Esta acción no se puede deshacer.</span>
                 </div>
                 <div className="modal-footer">
-                  <button className="btn-secondary" onClick={() => setConfirmarEliminar(null)}>Cancelar</button>
-                  <button className="producto-delete-confirm" onClick={async () => {
-                    setLoading(true);
-                    await new Promise((r) => setTimeout(r, 500));
-                    try {
-                      await eliminarDatos();
-                      setProductos((actuales) => actuales.filter((producto) => producto.id !== confirmarEliminar));
-                      showToast("Producto eliminado");
-                      setConfirmarEliminar(null);
-                      await cargar();
-                    } catch {
-                      showToast("No se pudo eliminar el producto", "error");
-                    } finally {
-                      setLoading(false);
-                    }
-                  }}>Eliminar</button>
+                  <button type="button" className="btn-secondary" onClick={() => setConfirmarEliminar(null)}>Cancelar</button>
+                  <button type="button" className="producto-delete-confirm" onClick={() => void confirmarBorrado()}>Eliminar</button>
                 </div>
               </>
             ) : (
@@ -340,8 +351,7 @@ export default function Productos() {
                 <p>Eliminando producto...</p>
               </div>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
 
       {toast && <div className={`toast ${toastTipo}`}>{toast}</div>}

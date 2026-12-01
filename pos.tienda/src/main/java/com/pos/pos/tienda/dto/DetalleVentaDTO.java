@@ -25,6 +25,15 @@ public class DetalleVentaDTO {
     private Long idProducto;
     private String nombreProducto;
     private String codigoProducto;
+    private BigDecimal importeReembolsable;
+
+    public BigDecimal getImporteReembolsable() {
+        return importeReembolsable;
+    }
+
+    public void setImporteReembolsable(BigDecimal importeReembolsable) {
+        this.importeReembolsable = importeReembolsable;
+    }
 
     public Long getId() {
         return id;

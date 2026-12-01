@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import Layout from "../layout/Layout";
+import Modal from "../components/Modal";
 import api from "../api/axios";
 import "../styles/compras.css";
 import "../styles/management.css";
@@ -156,38 +157,40 @@ export default function Compras() {
 
         <div className="compras-card compras-create-card">
           <div className="compras-card-header"><h3>Nueva orden de compra</h3></div>
-          <form className="compras-create-form" onSubmit={crear}>
+          <form className="compras-create-form" onSubmit={(event) => void crear(event)}>
             <div className="compras-create-grid">
               <div className="form-field">
-                <label>Proveedor</label>
-                <select value={idProveedor} onChange={(e) => setIdProveedor(e.target.value)} required>
+                <label htmlFor="compra-proveedor">Proveedor</label>
+                <select id="compra-proveedor" value={idProveedor} onChange={(e) => setIdProveedor(e.target.value)} required>
                   <option value="">Selecciona proveedor</option>
                   {proveedores.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
                 </select>
               </div>
               <div className="form-field">
-                <label>Producto</label>
-                <select value={idProducto} onChange={(e) => {
+                <label htmlFor="compra-producto">Producto</label>
+                <select id="compra-producto" value={idProducto} onChange={(e) => {
                   setIdProducto(e.target.value);
                   const product = productos.find((p) => p.id === Number(e.target.value));
-                  if (product) setCosto(String(product.precioCompra || 0));
+                  if (product) {
+                    setCosto(String(product.precioCompra || 0));
+                  }
                 }}>
                   <option value="">Selecciona producto</option>
                   {productos.map((p) => <option key={p.id} value={p.id}>{p.codigo ? `${p.codigo} · ` : ""}{p.nombre}</option>)}
                 </select>
               </div>
               <div className="form-field">
-                <label>Cantidad solicitada</label>
-                <input type="number" min="1" step="1" value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+                <label htmlFor="compra-cantidad">Cantidad solicitada</label>
+                <input id="compra-cantidad" type="number" min="1" step="1" value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
               </div>
               <div className="form-field">
-                <label>Costo unitario estimado</label>
-                <input type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} />
+                <label htmlFor="compra-costo">Costo unitario estimado</label>
+                <input id="compra-costo" type="number" min="0" step="0.01" value={costo} onChange={(e) => setCosto(e.target.value)} />
               </div>
             </div>
             <div className="compras-create-actions">
               <button type="button" className="btn-secondary" onClick={agregarLinea}>Agregar producto</button>
-              <button className="btn-primary" disabled={cargando || !lineas.length}>Crear orden</button>
+              <button type="submit" className="btn-primary" disabled={cargando || !lineas.length}>Crear orden</button>
             </div>
           </form>
 
@@ -237,7 +240,7 @@ export default function Compras() {
                       ))}
                     </details>
                   ) : <span className="compras-muted">Sin recepciones</span>}</td>
-                  <td>{compra.estado !== "RECIBIDA" && <button className="btn-sm" onClick={() => iniciarRecepcion(compra)}>Recibir mercancía</button>}</td>
+                  <td>{compra.estado !== "RECIBIDA" && <button type="button" className="btn-sm" onClick={() => iniciarRecepcion(compra)}>Recibir mercancía</button>}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -246,14 +249,15 @@ export default function Compras() {
         </div>
 
       {compraRecepcion && (
-        <div className="modal-overlay" onClick={() => setCompraRecepcion(null)}>
-          <div className="modal compras-reception-modal" onClick={(e) => e.stopPropagation()}>
+        <Modal label={`Recepción de ${compraRecepcion.folio}`} className="modal compras-reception-modal"
+          onClose={() => setCompraRecepcion(null)}>
             <div className="modal-header">
               <h3>Recepción de {compraRecepcion.folio}</h3>
-              <button className="modal-close" onClick={() => setCompraRecepcion(null)}>✕</button>
+              <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setCompraRecepcion(null)}>✕</button>
             </div>
-            <form onSubmit={recibir}>
+            <form onSubmit={(event) => void recibir(event)}>
               <div className="modal-body compras-reception-wrap">
+                {error && <p role="alert">{error}</p>}
                 <p className="compras-recepcion-note">La cantidad dañada queda registrada, pero no aumenta el inventario.</p>
                 <table className="compras-recepcion-table">
                   <thead><tr><th>Producto</th><th>Pendiente</th><th>Buena</th><th>Dañada</th><th>Costo unitario real</th><th>Observación / daño</th></tr></thead>
@@ -274,12 +278,11 @@ export default function Compras() {
               {compraRecepcion.lineas.some((linea) => linea.cantidadRecibida < linea.cantidadSolicitada) && (
                 <div className="modal-footer">
                   <button type="button" className="btn-secondary" onClick={() => setCompraRecepcion(null)}>Cancelar</button>
-                  <button className="btn-primary" disabled={cargando}>Registrar recepción</button>
+                  <button type="submit" className="btn-primary" disabled={cargando}>Registrar recepción</button>
                 </div>
               )}
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
       </div>
     </Layout>

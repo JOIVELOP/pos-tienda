@@ -2,8 +2,8 @@ import { ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 
 interface Props {
-  children: ReactNode;
-  roles: string[];
+  readonly children: ReactNode;
+  readonly roles: readonly string[];
 }
 
 export default function RoleRoute({ children, roles }: Props) {

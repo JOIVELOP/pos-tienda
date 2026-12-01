@@ -110,6 +110,23 @@ public class CompraServiceImpl implements CompraService {
         for (LineaCompra linea : compra.getLineas()) {
             lineasCompra.put(linea.getId(), linea);
         }
+        Map<Long, CompraDTO.LineaRecepcionRequest> received = validarRecepcion(request);
+        Map<Long, Integer> stockIngresado = actualizarCantidades(lineasCompra, received);
+        Map<Long, Producto> productos = actualizarProductos(lineasCompra, received, stockIngresado);
+        RecepcionCompra recepcion = crearRecepcion(compra, usuario, lineasCompra, received);
+
+        productos.values().forEach(productoRepository::save);
+        recepcionRepository.saveAndFlush(recepcion);
+        recepcion.setFolio(String.format("REC-%010d", recepcion.getId()));
+        recepcionRepository.save(recepcion);
+        compra.setEstado(estadoRecepcion(compra));
+        compraRepository.save(compra);
+        log.info("Recepción registrada: compra={}, recepción={}, usuario={}",
+                compra.getFolio(), recepcion.getFolio(), username);
+        return toDTO(compra);
+    }
+
+    private Map<Long, CompraDTO.LineaRecepcionRequest> validarRecepcion(CompraDTO.RecepcionRequest request) {
         Map<Long, CompraDTO.LineaRecepcionRequest> received = new TreeMap<>();
         for (CompraDTO.LineaRecepcionRequest linea : request.getLineas()) {
             if (linea.getIdLineaCompra() == null || linea.getCantidadBuena() == null
@@ -121,7 +138,11 @@ public class CompraServiceImpl implements CompraService {
                 throw new BusinessException("Las líneas recibidas deben ser válidas, únicas y tener cantidad");
             }
         }
+        return received;
+    }
 
+    private Map<Long, Integer> actualizarCantidades(Map<Long, LineaCompra> lineasCompra,
+            Map<Long, CompraDTO.LineaRecepcionRequest> received) {
         Map<Long, Integer> stockIngresado = new TreeMap<>();
         for (Map.Entry<Long, CompraDTO.LineaRecepcionRequest> entry : received.entrySet()) {
             LineaCompra lineaCompra = lineasCompra.get(entry.getKey());
@@ -130,7 +151,7 @@ public class CompraServiceImpl implements CompraService {
             }
             CompraDTO.LineaRecepcionRequest detalle = entry.getValue();
             long totalRecibido = detalle.getCantidadBuena() + (long) detalle.getCantidadDanada();
-            if (lineaCompra.getCantidadRecibida() + (long) totalRecibido
+            if (lineaCompra.getCantidadRecibida() + totalRecibido
                     > lineaCompra.getCantidadSolicitada()) {
                 throw new BusinessException("La recepción excede la cantidad solicitada de "
                         + lineaCompra.getProducto().getNombre());
@@ -146,7 +167,11 @@ public class CompraServiceImpl implements CompraService {
                 }
             }
         }
+        return stockIngresado;
+    }
 
+    private Map<Long, Producto> actualizarProductos(Map<Long, LineaCompra> lineasCompra,
+            Map<Long, CompraDTO.LineaRecepcionRequest> received, Map<Long, Integer> stockIngresado) {
         Map<Long, BigDecimal> costosRecibidos = new TreeMap<>();
         received.forEach((lineId, lineRequest) -> {
             LineaCompra linea = lineasCompra.get(lineId);
@@ -168,12 +193,16 @@ public class CompraServiceImpl implements CompraService {
             producto.setPrecioCompra(costosRecibidos.get(productId));
             productos.put(productId, producto);
         });
+        return productos;
+    }
 
+    private RecepcionCompra crearRecepcion(Compra compra, Usuario usuario,
+            Map<Long, LineaCompra> lineasCompra, Map<Long, CompraDTO.LineaRecepcionRequest> received) {
         RecepcionCompra recepcion = new RecepcionCompra();
         recepcion.setFolio("TMP-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
         recepcion.setCompra(compra);
         recepcion.setUsuario(usuario);
-        recepcion.setFecha(LocalDateTime.now());
+        recepcion.setFecha(LocalDateTime.now(java.time.ZoneId.systemDefault()));
         for (Map.Entry<Long, CompraDTO.LineaRecepcionRequest> entry : received.entrySet()) {
             LineaCompra lineaCompra = lineasCompra.get(entry.getKey());
             CompraDTO.LineaRecepcionRequest requestLine = entry.getValue();
@@ -188,21 +217,17 @@ public class CompraServiceImpl implements CompraService {
             recepcion.getLineas().add(lineaRecepcion);
             lineaCompra.setCostoUnitario(requestLine.getCostoUnitario());
         }
+        return recepcion;
+    }
 
-        productos.values().forEach(productoRepository::save);
-
-        recepcionRepository.saveAndFlush(recepcion);
-        recepcion.setFolio(String.format("REC-%010d", recepcion.getId()));
-        recepcionRepository.save(recepcion);
+    private Compra.Estado estadoRecepcion(Compra compra) {
         boolean completa = compra.getLineas().stream()
                 .allMatch(linea -> linea.getCantidadRecibida().equals(linea.getCantidadSolicitada()));
+        if (completa) {
+            return Compra.Estado.RECIBIDA;
+        }
         boolean parcial = compra.getLineas().stream().anyMatch(linea -> linea.getCantidadRecibida() > 0);
-        compra.setEstado(completa ? Compra.Estado.RECIBIDA
-                : parcial ? Compra.Estado.PARCIAL : Compra.Estado.PENDIENTE);
-        compraRepository.save(compra);
-        log.info("Recepción registrada: compra={}, recepción={}, usuario={}",
-                compra.getFolio(), recepcion.getFolio(), username);
-        return toDTO(compra);
+        return parcial ? Compra.Estado.PARCIAL : Compra.Estado.PENDIENTE;
     }
 
     private CompraDTO toDTO(Compra compra) {

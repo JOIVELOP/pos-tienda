@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Layout from "../layout/Layout";
+import Modal from "../components/Modal";
 import api from "../api/axios";
 import "../styles/management.css";
 
@@ -24,9 +25,16 @@ export default function Clientes() {
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState<Cliente>(EMPTY);
   const [editando, setEditando] = useState(false);
+  const [error, setError] = useState("");
 
-  const cargar = () => api.get("/clientes").then((r) => setClientes(r.data));
-  useEffect(() => { cargar(); }, []);
+  const cargar = async () => {
+    try {
+      setClientes((await api.get("/clientes")).data);
+    } catch {
+      setError("No se pudo cargar la lista de clientes.");
+    }
+  };
+  useEffect(() => { void cargar(); }, []);
 
   const filtrados = clientes.filter((c) =>
     c.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -38,19 +46,29 @@ export default function Clientes() {
 
   const guardar = async () => {
     if (!form.nombre) return;
-    if (editando) {
-      await api.put(`/clientes/${form.id}`, form);
-    } else {
-      await api.post("/clientes", form);
+    setError("");
+    try {
+      if (editando) {
+        await api.put(`/clientes/${form.id}`, form);
+      } else {
+        await api.post("/clientes", form);
+      }
+      setModal(false);
+      await cargar();
+    } catch {
+      setError("No se pudo guardar el cliente.");
     }
-    setModal(false);
-    cargar();
   };
 
   const eliminar = async (id: number) => {
     if (!confirm("¿Eliminar cliente?")) return;
-    await api.delete(`/clientes/${id}`);
-    cargar();
+    setError("");
+    try {
+      await api.delete(`/clientes/${id}`);
+      await cargar();
+    } catch {
+      setError("No se pudo eliminar el cliente.");
+    }
   };
 
   return (
@@ -60,17 +78,19 @@ export default function Clientes() {
         <p className="page-sub">Gestiona tu cartera de clientes</p>
       </div>
 
+      {error && !modal && <p role="alert">{error}</p>}
       <div className="card">
         <div className="card-header card-header-actions">
           <h3 className="card-title">Lista de clientes</h3>
           <div className="toolbar">
             <input
+              aria-label="Buscar cliente"
               className="search-input"
               placeholder="Buscar cliente..."
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
             />
-            <button className="btn-primary" onClick={abrirNuevo}>+ Nuevo cliente</button>
+            <button type="button" className="btn-primary" onClick={abrirNuevo}>+ Nuevo cliente</button>
           </div>
         </div>
 
@@ -100,8 +120,8 @@ export default function Clientes() {
                   </td>
                   <td>
                     <div className="table-actions">
-                      <button className="btn-sm" onClick={() => abrirEditar(c)}>Editar</button>
-                      <button className="btn-sm btn-danger" onClick={() => eliminar(c.id)}>Eliminar</button>
+                      <button type="button" className="btn-sm" onClick={() => abrirEditar(c)}>Editar</button>
+                      <button type="button" className="btn-sm btn-danger" onClick={() => void eliminar(c.id)}>Eliminar</button>
                     </div>
                   </td>
                 </tr>
@@ -115,44 +135,43 @@ export default function Clientes() {
       </div>
 
       {modal && (
-        <div className="modal-overlay" onClick={() => setModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal label={editando ? "Editar cliente" : "Nuevo cliente"} onClose={() => setModal(false)}>
             <div className="modal-header">
               <h3>{editando ? "Editar cliente" : "Nuevo cliente"}</h3>
-              <button className="modal-close" onClick={() => setModal(false)}>✕</button>
+              <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setModal(false)}>✕</button>
             </div>
             <div className="modal-body">
+              {error && <p role="alert">{error}</p>}
               <div className="form-grid">
                 <div className="form-field">
-                  <label>Nombre *</label>
-                  <input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Nombre completo" />
+                  <label htmlFor="cliente-nombre">Nombre *</label>
+                  <input id="cliente-nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} placeholder="Nombre completo" />
                 </div>
                 <div className="form-field">
-                  <label>Teléfono</label>
-                  <input value={form.telefono} onChange={(e) => setForm({ ...form, telefono: e.target.value })} placeholder="55 1234 5678" />
+                  <label htmlFor="cliente-telefono">Teléfono</label>
+                  <input id="cliente-telefono" value={form.telefono} onChange={(e) => setForm({ ...form, telefono: e.target.value })} placeholder="55 1234 5678" />
                 </div>
                 <div className="form-field">
-                  <label>Email</label>
-                  <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="correo@ejemplo.com" />
+                  <label htmlFor="cliente-email">Email</label>
+                  <input id="cliente-email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="correo@ejemplo.com" />
                 </div>
                 <div className="form-field">
-                  <label>RFC</label>
-                  <input value={form.rfc} onChange={(e) => setForm({ ...form, rfc: e.target.value })} placeholder="XAXX010101000" />
+                  <label htmlFor="cliente-rfc">RFC</label>
+                  <input id="cliente-rfc" value={form.rfc} onChange={(e) => setForm({ ...form, rfc: e.target.value })} placeholder="XAXX010101000" />
                 </div>
                 <div className="form-field">
-                  <label>Razón social</label>
-                  <input value={form.razonSocial} onChange={(e) => setForm({ ...form, razonSocial: e.target.value })} placeholder="Empresa S.A. de C.V." />
+                  <label htmlFor="cliente-razon">Razón social</label>
+                  <input id="cliente-razon" value={form.razonSocial} onChange={(e) => setForm({ ...form, razonSocial: e.target.value })} placeholder="Empresa S.A. de C.V." />
                 </div>
               </div>
             </div>
             <div className="modal-footer">
-              <button className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
-              <button className="btn-primary" onClick={guardar}>
+              <button type="button" className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
+              <button type="button" className="btn-primary" onClick={() => void guardar()}>
                 {editando ? "Guardar cambios" : "Crear cliente"}
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </Layout>
   );

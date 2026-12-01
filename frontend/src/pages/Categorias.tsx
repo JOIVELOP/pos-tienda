@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Layout from "../layout/Layout";
+import Modal from "../components/Modal";
 import api from "../api/axios";
 import "../styles/management.css";
 
@@ -23,25 +24,21 @@ export default function Categorias() {
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [errors, setErrors] = useState({ nombre: "" });
+  const [errorOperacion, setErrorOperacion] = useState("");
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2000);
   };
 
-  const cargar = () => api.get("/categorias").then((r) => setCategorias(r.data));
-  useEffect(() => { cargar(); }, []);
-
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setModal(false);
-        setConfirmarEliminar(null);
-      }
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, []);
+  const cargar = async () => {
+    try {
+      setCategorias((await api.get("/categorias")).data);
+    } catch {
+      setErrorOperacion("No se pudo cargar la lista de categorías.");
+    }
+  };
+  useEffect(() => { void cargar(); }, []);
 
   const abrirNuevo = () => { setForm(EMPTY); setEditando(false); setErrors({ nombre: "" }); setModal(true); };
   const abrirEditar = (c: Categoria) => { setForm(c); setEditando(true); setErrors({ nombre: "" }); setModal(true); };
@@ -58,29 +55,43 @@ export default function Categorias() {
   const guardar = async () => {
     if (!validate()) return;
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 800));
-    if (editando) {
-      await api.put(`/categorias/${form.id}`, form);
-      showToast("Categoría actualizada correctamente");
-    } else {
-      await api.post("/categorias", form);
-      showToast("Categoría creada correctamente");
+    setErrorOperacion("");
+    try {
+      await new Promise((r) => setTimeout(r, 800));
+      if (editando) {
+        await api.put(`/categorias/${form.id}`, form);
+        showToast("Categoría actualizada correctamente");
+      } else {
+        await api.post("/categorias", form);
+        showToast("Categoría creada correctamente");
+      }
+      setModal(false);
+      await cargar();
+    } catch {
+      setErrorOperacion("No se pudo guardar la categoría.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-    setModal(false);
-    cargar();
   };
 
   const eliminar = async () => {
     if (!confirmarEliminar) return;
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 800));
-    await api.delete(`/categorias/${confirmarEliminar}`);
-    showToast("Categoría eliminada");
-    setLoading(false);
-    setConfirmarEliminar(null);
-    cargar();
+    setErrorOperacion("");
+    try {
+      await new Promise((r) => setTimeout(r, 800));
+      await api.delete(`/categorias/${confirmarEliminar}`);
+      showToast("Categoría eliminada");
+      setConfirmarEliminar(null);
+      await cargar();
+    } catch {
+      setErrorOperacion("No se pudo eliminar la categoría.");
+    } finally {
+      setLoading(false);
+    }
   };
+
+  const textoGuardar = editando ? "Guardar cambios" : "Crear categoría";
 
   return (
     <Layout>
@@ -89,10 +100,11 @@ export default function Categorias() {
         <p className="page-sub">Organiza tus productos por categoría</p>
       </div>
 
+      {errorOperacion && !modal && !confirmarEliminar && <p role="alert">{errorOperacion}</p>}
       <div className="card">
         <div className="card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h3 className="card-title">Lista de categorías</h3>
-          <button className="btn-primary" onClick={abrirNuevo}>+ Nueva categoría</button>
+          <button type="button" className="btn-primary" onClick={abrirNuevo}>+ Nueva categoría</button>
         </div>
 
         <table className="table">
@@ -118,8 +130,8 @@ export default function Categorias() {
                 </td>
                 <td>
                   <div style={{ display: "flex", gap: "6px" }}>
-                    <button className="btn-sm" onClick={() => abrirEditar(c)}>Editar</button>
-                    <button className="btn-sm btn-danger" onClick={() => setConfirmarEliminar(c.id)}>Eliminar</button>
+                    <button type="button" className="btn-sm" onClick={() => abrirEditar(c)}>Editar</button>
+                    <button type="button" className="btn-sm btn-danger" onClick={() => setConfirmarEliminar(c.id)}>Eliminar</button>
                   </div>
                 </td>
               </tr>
@@ -137,17 +149,18 @@ export default function Categorias() {
 
       {/* MODAL FORM */}
       {modal && (
-        <div className="modal-overlay" onClick={() => setModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal label={editando ? "Editar categoría" : "Nueva categoría"} onClose={() => setModal(false)}>
             <div className="modal-header">
               <h3>{editando ? "Editar categoría" : "Nueva categoría"}</h3>
-              <button className="modal-close" onClick={() => setModal(false)}>✕</button>
+              <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setModal(false)}>✕</button>
             </div>
             <div className="modal-body">
+              {errorOperacion && <p role="alert">{errorOperacion}</p>}
               <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
                 <div className="form-field">
-                  <label>Nombre *</label>
+                  <label htmlFor="categoria-nombre">Nombre *</label>
                   <input
+                    id="categoria-nombre"
                     value={form.nombre}
                     onChange={(e) => setForm({ ...form, nombre: e.target.value })}
                     placeholder="Ej. Bebidas, Snacks, Lácteos..."
@@ -156,8 +169,9 @@ export default function Categorias() {
                   {errors.nombre && <span className="error">{errors.nombre}</span>}
                 </div>
                 <div className="form-field">
-                  <label>Descripción</label>
+                  <label htmlFor="categoria-descripcion">Descripción</label>
                   <input
+                    id="categoria-descripcion"
                     value={form.descripcion}
                     onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
                     placeholder="Descripción opcional"
@@ -166,34 +180,33 @@ export default function Categorias() {
               </div>
             </div>
             <div className="modal-footer">
-              <button className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
-              <button className="btn-primary" onClick={guardar} disabled={loading}>
-                {loading ? "Guardando..." : editando ? "Guardar cambios" : "Crear categoría"}
+              <button type="button" className="btn-secondary" onClick={() => setModal(false)}>Cancelar</button>
+              <button type="button" className="btn-primary" onClick={() => void guardar()} disabled={loading}>
+                {loading ? "Guardando..." : textoGuardar}
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       {/* CONFIRMAR ELIMINAR */}
       {confirmarEliminar && (
-        <div className="modal-overlay">
-          <div className="modal small">
+        <Modal label="Eliminar categoría" className="modal small" onClose={() => setConfirmarEliminar(null)}>
             {!loading ? (
               <>
+                {errorOperacion && <p role="alert">{errorOperacion}</p>}
                 <div className="modal-header">
                   <h3>Eliminar categoría</h3>
-                  <button className="modal-close" onClick={() => setConfirmarEliminar(null)}>✕</button>
+                  <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setConfirmarEliminar(null)}>✕</button>
                 </div>
                 <div className="modal-body">
                   <div className="form-field" style={{ textAlign: "center" }}>
-                    <label>¿Deseas eliminar esta categoría?</label>
-                    <label className="danger-text">Esta acción no se puede deshacer</label>
+                    <p>¿Deseas eliminar esta categoría?</p>
+                    <p className="danger-text">Esta acción no se puede deshacer</p>
                   </div>
                 </div>
                 <div className="modal-footer">
-                  <button className="btn-secondary" onClick={() => setConfirmarEliminar(null)}>Cancelar</button>
-                  <button className="btn-primary" style={{ background: "#ef4444" }} onClick={eliminar}>
+                  <button type="button" className="btn-secondary" onClick={() => setConfirmarEliminar(null)}>Cancelar</button>
+                  <button type="button" className="btn-primary" style={{ background: "#ef4444" }} onClick={() => void eliminar()}>
                     Eliminar
                   </button>
                 </div>
@@ -204,8 +217,7 @@ export default function Categorias() {
                 <p>Eliminando categoría...</p>
               </div>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
 
       {toast && <div className="toast success">{toast}</div>}

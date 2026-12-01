@@ -36,7 +36,7 @@ public class PromocionServiceImpl implements PromocionService {
                 .orElseThrow(() -> new BusinessException("Producto no encontrado"));
 
         List<Promocion> promociones = promocionRepository
-                .findPromocionVigenteByProducto(idProducto, LocalDate.now());
+                .findPromocionVigenteByProducto(idProducto, LocalDate.now(java.time.ZoneId.systemDefault()));
 
         Map<String, Object> resultado = new HashMap<>();
         resultado.put("precioOriginal", producto.getPrecioVenta());
@@ -48,20 +48,12 @@ public class PromocionServiceImpl implements PromocionService {
         if (!promociones.isEmpty()) {
             Promocion promo = promociones.get(0);
             BigDecimal precio = producto.getPrecioVenta();
-            BigDecimal descuento = BigDecimal.ZERO;
-
-            switch (promo.getTipo()) {
-                case PORCENTAJE:
-                    descuento = precio.multiply(promo.getValor())
-                            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-                    break;
-                case MONTO_FIJO:
-                    descuento = promo.getValor();
-                    break;
-                case DOS_X_UNO:
-                    descuento = BigDecimal.ZERO;
-                    break;
-            }
+            BigDecimal descuento = switch (promo.getTipo()) {
+                case PORCENTAJE -> precio.multiply(promo.getValor())
+                        .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                case MONTO_FIJO -> promo.getValor();
+                case DOS_X_UNO, DIA_MADRES, NAVIDAD, DIA_MUERTOS -> BigDecimal.ZERO;
+            };
 
             resultado.put("tienePromocion", true);
             resultado.put("precioFinal", precio.subtract(descuento));
@@ -80,7 +72,7 @@ public class PromocionServiceImpl implements PromocionService {
 
     @Override
     public List<PromocionDTO> findVigentes() {
-        return promocionRepository.findPromocionesVigentes(LocalDate.now())
+        return promocionRepository.findPromocionesVigentes(LocalDate.now(java.time.ZoneId.systemDefault()))
                 .stream().map(this::toDTO).toList();
     }
 

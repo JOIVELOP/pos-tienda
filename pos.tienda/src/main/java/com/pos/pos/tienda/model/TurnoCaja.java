@@ -16,7 +16,7 @@ public class TurnoCaja {
     private String folio;
 
     @Column(nullable = false)
-    private LocalDateTime apertura = LocalDateTime.now();
+    private LocalDateTime apertura = LocalDateTime.now(java.time.ZoneId.systemDefault());
 
     private LocalDateTime cierre;
 

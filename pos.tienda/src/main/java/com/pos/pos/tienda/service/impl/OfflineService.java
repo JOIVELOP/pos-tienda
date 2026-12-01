@@ -118,49 +118,8 @@ public class OfflineService {
             return new OfflineDTO.Confirmacion(anterior.getId(), anterior.getFolio(), anterior.getSecuencia());
         }
         TurnoCaja turno = turnos.findByIdForUpdate(sesion.getTurno().getId()).orElseThrow();
-        if (sesion.isCerrada() || turno.getEstado() != TurnoCaja.Estado.ABIERTO) {
-            throw new BusinessException("El turno ya está cerrado; requiere conciliación");
-        }
-        if (request.secuencia() != sesion.getSecuencia() + 1) {
-            throw new BusinessException("Sincroniza primero las operaciones anteriores del turno");
-        }
-        if (request.captura().isBefore(turno.getApertura().atZone(java.time.ZoneId.systemDefault()).toInstant())
-                || request.captura().isAfter(Instant.now().plusSeconds(300))
-                || (request.tipo() != OfflineDTO.Tipo.CIERRE && request.captura().isAfter(sesion.getVence()))) {
-            throw new BusinessException("Fecha fuera de la autorización offline; requiere conciliación");
-        }
-        String folio;
-        if (request.tipo() == OfflineDTO.Tipo.VENTA) {
-            folio = registrarVenta(request, sesion, turno);
-        } else {
-            if (!request.lineas().isEmpty()) throw new BusinessException("Este movimiento no admite artículos");
-            if (request.tipo() == OfflineDTO.Tipo.CIERRE) {
-                TurnoCajaDTO.CierreRequest cierre = new TurnoCajaDTO.CierreRequest();
-                cierre.setEfectivoContado(request.monto());
-                caja.cerrar(turno.getId(), cierre, username);
-                sesion.setCerrada(true);
-                folio = turno.getFolio();
-            } else {
-                if (request.monto().signum() <= 0) throw new BusinessException("El monto debe ser positivo");
-                boolean entrada = request.tipo() == OfflineDTO.Tipo.APORTACION;
-                if (!entrada && request.monto().compareTo(sesion.getEfectivo()) > 0) {
-                    throw new BusinessException("Salida mayor al efectivo disponible");
-                }
-                MovimientoCaja movimiento = new MovimientoCaja();
-                movimiento.setTurno(turno);
-                movimiento.setUsuario(turno.getUsuarioApertura());
-                movimiento.setTipo(entrada ? MovimientoCaja.Tipo.ENTRADA : MovimientoCaja.Tipo.SALIDA);
-                movimiento.setConcepto(request.tipo().name());
-                movimiento.setDescripcion(request.descripcion());
-                movimiento.setMonto(request.monto());
-                movimiento.setFecha(java.time.LocalDateTime.ofInstant(
-                        request.captura(), java.time.ZoneId.systemDefault()));
-                movimientos.saveAndFlush(movimiento);
-                sesion.setEfectivo(entrada ? sesion.getEfectivo().add(request.monto())
-                        : sesion.getEfectivo().subtract(request.monto()));
-                folio = "MOV-" + movimiento.getId();
-            }
-        }
+        validarSincronizacion(request, sesion, turno);
+        String folio = procesarOperacion(request, sesion, turno, username);
         sesion.setSecuencia(request.secuencia());
         OperacionOffline operacion = new OperacionOffline();
         operacion.setId(request.id());
@@ -174,6 +133,59 @@ public class OfflineService {
         log.info("Operación offline confirmada: id={}, turno={}, secuencia={}, folio={}",
                 request.id(), turno.getId(), request.secuencia(), folio);
         return new OfflineDTO.Confirmacion(request.id(), folio, request.secuencia());
+    }
+
+    private void validarSincronizacion(OfflineDTO.Operacion request, SesionOffline sesion, TurnoCaja turno) {
+        if (sesion.isCerrada() || turno.getEstado() != TurnoCaja.Estado.ABIERTO) {
+            throw new BusinessException("El turno ya está cerrado; requiere conciliación");
+        }
+        if (request.secuencia() != sesion.getSecuencia() + 1) {
+            throw new BusinessException("Sincroniza primero las operaciones anteriores del turno");
+        }
+        if (request.captura().isBefore(turno.getApertura().atZone(java.time.ZoneId.systemDefault()).toInstant())
+                || request.captura().isAfter(Instant.now().plusSeconds(300))
+                || (request.tipo() != OfflineDTO.Tipo.CIERRE && request.captura().isAfter(sesion.getVence()))) {
+            throw new BusinessException("Fecha fuera de la autorización offline; requiere conciliación");
+        }
+    }
+
+    private String procesarOperacion(OfflineDTO.Operacion request, SesionOffline sesion,
+            TurnoCaja turno, String username) {
+        if (request.tipo() == OfflineDTO.Tipo.VENTA) {
+            return registrarVenta(request, sesion, turno);
+        }
+        if (!request.lineas().isEmpty()) {
+            throw new BusinessException("Este movimiento no admite artículos");
+        }
+        if (request.tipo() == OfflineDTO.Tipo.CIERRE) {
+            TurnoCajaDTO.CierreRequest cierre = new TurnoCajaDTO.CierreRequest();
+            cierre.setEfectivoContado(request.monto());
+            caja.cerrar(turno.getId(), cierre, username);
+            sesion.setCerrada(true);
+            return turno.getFolio();
+        }
+        return registrarMovimiento(request, sesion, turno);
+    }
+
+    private String registrarMovimiento(OfflineDTO.Operacion request, SesionOffline sesion, TurnoCaja turno) {
+        if (request.monto().signum() <= 0) throw new BusinessException("El monto debe ser positivo");
+        boolean entrada = request.tipo() == OfflineDTO.Tipo.APORTACION;
+        if (!entrada && request.monto().compareTo(sesion.getEfectivo()) > 0) {
+            throw new BusinessException("Salida mayor al efectivo disponible");
+        }
+        MovimientoCaja movimiento = new MovimientoCaja();
+        movimiento.setTurno(turno);
+        movimiento.setUsuario(turno.getUsuarioApertura());
+        movimiento.setTipo(entrada ? MovimientoCaja.Tipo.ENTRADA : MovimientoCaja.Tipo.SALIDA);
+        movimiento.setConcepto(request.tipo().name());
+        movimiento.setDescripcion(request.descripcion());
+        movimiento.setMonto(request.monto());
+        movimiento.setFecha(java.time.LocalDateTime.ofInstant(
+                request.captura(), java.time.ZoneId.systemDefault()));
+        movimientos.saveAndFlush(movimiento);
+        sesion.setEfectivo(entrada ? sesion.getEfectivo().add(request.monto())
+                : sesion.getEfectivo().subtract(request.monto()));
+        return "MOV-" + movimiento.getId();
     }
 
     private String registrarVenta(OfflineDTO.Operacion request, SesionOffline sesion, TurnoCaja turno) {

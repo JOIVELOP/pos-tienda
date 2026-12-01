@@ -56,7 +56,7 @@ body {
 
 .login-tagline {
   font-size: 14px;
-  color: rgba(255, 255, 255, 0.6);
+  color: #e2e8f0;
   margin: 0;
 }
 
@@ -167,7 +167,7 @@ body {
 
 .error {
   display: block;
-  color: #ef4444;
+  color: #b91c1c;
   font-size: 12px;
   margin-top: 4px;
 }
@@ -197,6 +197,7 @@ body {
 
 .login-box button:disabled {
   background: #cbd5e1;
+  color: #334155;
   cursor: not-allowed;
 }
 
@@ -207,5 +208,17 @@ body {
   }
   .login-right {
     padding: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-field input,
+  .login-box button {
+    transition: none;
+  }
+
+  .login-box button:hover:not(:disabled),
+  .login-box button:active:not(:disabled) {
+    transform: none;
   }
 }

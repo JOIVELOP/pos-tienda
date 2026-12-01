@@ -3,6 +3,7 @@ package com.pos.pos.tienda;
 import com.pos.pos.tienda.config.BusinessException;
 import com.pos.pos.tienda.dto.DetalleVentaDTO;
 import com.pos.pos.tienda.dto.VentaDTO;
+import com.pos.pos.tienda.dto.ReporteDTO;
 import com.pos.pos.tienda.model.DetalleVenta;
 import com.pos.pos.tienda.model.Producto;
 import com.pos.pos.tienda.model.Promocion;
@@ -16,6 +17,7 @@ import com.pos.pos.tienda.repository.PromocionRepository;
 import com.pos.pos.tienda.repository.UsuarioRepository;
 import com.pos.pos.tienda.repository.VentaRepository;
 import com.pos.pos.tienda.repository.TurnoCajaRepository;
+import com.pos.pos.tienda.repository.DevolucionVentaRepository;
 import com.pos.pos.tienda.service.impl.VentaServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,8 @@ class VentaServiceImplTest {
     private PromocionRepository promocionRepository;
     @Mock
     private TurnoCajaRepository turnoCajaRepository;
+    @Mock
+    private DevolucionVentaRepository devolucionRepository;
 
     private VentaServiceImpl ventaService;
     private Producto producto;
@@ -64,7 +68,7 @@ class VentaServiceImplTest {
     void setUp() {
         ventaService = new VentaServiceImpl(ventaRepository, detalleVentaRepository,
                 productoRepository, clienteRepository, usuarioRepository, promocionRepository,
-                turnoCajaRepository);
+                turnoCajaRepository, devolucionRepository);
 
         producto = new Producto();
         producto.setId(7L);
@@ -228,6 +232,7 @@ class VentaServiceImplTest {
         venta.setFolio("VTA-0000000010");
         venta.setEstatus(Venta.Estatus.COMPLETADA);
         venta.setDetalles(new ArrayList<>(List.of(saleDetail(venta, producto, 2))));
+        venta.setTotal(new BigDecimal("25.00"));
         producto.setStock(8);
 
         when(ventaRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(venta));
@@ -241,6 +246,105 @@ class VentaServiceImplTest {
         assertEquals(10, producto.getStock());
         verify(productoRepository, times(1)).save(producto);
         verify(ventaRepository, times(1)).save(venta);
+    }
+
+    @Test
+    void cancelRejectsSalesWithReturnsBeforeChangingStock() {
+        Venta venta = new Venta();
+        venta.setEstatus(Venta.Estatus.COMPLETADA);
+        when(ventaRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(venta));
+        when(devolucionRepository.existsByVentaId(10L)).thenReturn(true);
+
+        assertThrows(BusinessException.class, () -> ventaService.cancelar(10L));
+
+        verify(productoRepository, never()).findByIdForUpdate(any());
+        verify(productoRepository, never()).save(any());
+        verify(ventaRepository, never()).save(any());
+        assertEquals(Venta.Estatus.COMPLETADA, venta.getEstatus());
+    }
+
+    @Test
+    void percentagePromotionUsesServerPriceAndRoundsPerUnit() {
+        var saved = guardarConPromocion(Promocion.TipoPromocion.PORCENTAJE, "10.00", 3);
+
+        assertEquals(new BigDecimal("3.75"), saved.getDetalles().get(0).getDescuento());
+        assertEquals(new BigDecimal("33.75"), saved.getTotal());
+    }
+
+    @Test
+    void fixedPromotionCannotDiscountMoreThanUnitPrice() {
+        turnoAbierto();
+        when(usuarioRepository.findByUsername("cajera")).thenReturn(Optional.of(usuario));
+        when(productoRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(producto));
+        Promocion promocion = new Promocion();
+        promocion.setTipo(Promocion.TipoPromocion.MONTO_FIJO);
+        promocion.setValor(new BigDecimal("99.00"));
+        when(promocionRepository.findPromocionVigenteByProducto(any(), any()))
+                .thenReturn(List.of(promocion));
+        var request = ventaRequest(2, "25.00", "25.00", "0.00");
+
+        assertThrows(BusinessException.class, () -> ventaService.save(request, "cajera"));
+
+        assertEquals(10, producto.getStock());
+        verify(ventaRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void seasonalPromotionPreservesPriceWithoutApplyingUnspecifiedDiscounts() {
+        var saved = guardarConPromocion(Promocion.TipoPromocion.NAVIDAD, "10.00", 3);
+
+        assertEquals(BigDecimal.ZERO, saved.getDetalles().get(0).getDescuento());
+        assertEquals(new BigDecimal("37.50"), saved.getTotal());
+    }
+
+    @Test
+    void fixedPromotionDiscountsEachUnit() {
+        var saved = guardarConPromocion(Promocion.TipoPromocion.MONTO_FIJO, "2.00", 3);
+
+        assertEquals(new BigDecimal("6.00"), saved.getDetalles().get(0).getDescuento());
+        assertEquals(new BigDecimal("31.50"), saved.getTotal());
+    }
+
+    private VentaDTO guardarConPromocion(Promocion.TipoPromocion tipo, String valor, int cantidad) {
+        turnoAbierto();
+        when(usuarioRepository.findByUsername("cajera")).thenReturn(Optional.of(usuario));
+        when(productoRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(producto));
+        Promocion promocion = new Promocion();
+        promocion.setTipo(tipo);
+        promocion.setValor(new BigDecimal(valor));
+        when(promocionRepository.findPromocionVigenteByProducto(any(), any()))
+                .thenReturn(List.of(promocion));
+        when(ventaRepository.saveAndFlush(any(Venta.class))).thenAnswer(invocation -> {
+            Venta venta = invocation.getArgument(0);
+            venta.setId(45L);
+            return venta;
+        });
+        when(ventaRepository.save(any(Venta.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        return ventaService.save(ventaRequest(cantidad, "999.00", "0.01", "0.00"), "cajera");
+    }
+
+    @Test
+    void reportDateBoundariesAndBothEntryPointsPreserveLocalDates() {
+        LocalDateTime inicio = LocalDateTime.of(2026, 10, 1, 0, 0);
+        LocalDateTime fin = inicio.plusMonths(1);
+        var dia = inicio.toLocalDate();
+        long epochMillis = inicio.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        when(ventaRepository.totalVentasPorPeriodo(inicio, fin)).thenReturn(BigDecimal.ZERO);
+        when(ventaRepository.reporteVentasPorDia(inicio, fin)).thenReturn(List.of(
+                new Object[]{java.sql.Date.valueOf(dia), 1L, BigDecimal.TEN},
+                new Object[]{dia, 1L, BigDecimal.TEN},
+                new Object[]{epochMillis, 1L, BigDecimal.TEN},
+                new Object[]{"2026-10-01", 1L, BigDecimal.TEN}));
+
+        var resumen = ventaService.generarReporte(inicio, fin);
+        var detallado = ventaService.generarReporteDetallado(inicio, fin);
+
+        assertEquals(4, resumen.getVentasPorDia().size());
+        assertEquals(List.of("2026-10-01", "2026-10-01", "2026-10-01", "2026-10-01"),
+                resumen.getVentasPorDia().stream().map(ReporteDTO.VentaDiariaDTO::getFecha).toList());
+        assertEquals(resumen.getVentasPorDia().stream().map(ReporteDTO.VentaDiariaDTO::getFecha).toList(),
+                detallado.getVentasPorDia().stream().map(ReporteDTO.VentaDiariaDTO::getFecha).toList());
+        verify(ventaRepository, times(2)).totalVentasPorPeriodo(inicio, fin);
     }
 
     @Test

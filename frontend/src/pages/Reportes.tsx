@@ -28,6 +28,7 @@ interface Reporte {
 export default function Reportes() {
   const [reporte, setReporte] = useState<Reporte | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const reporteRef = useRef<HTMLDivElement>(null);
 
   const [inicio, setInicio] = useState(() => {
@@ -39,17 +40,20 @@ export default function Reportes() {
 
   const cargar = async () => {
     setLoading(true);
+    setError("");
     try {
       const res = await api.get("/ventas/reporte", {
         params: { inicio: `${inicio}T00:00:00`, fin: `${fin}T23:59:59` },
       });
       setReporte(res.data);
+    } catch {
+      setError("No se pudo generar el reporte. Revisa la conexión e inténtalo de nuevo.");
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { cargar(); }, []);
+  useEffect(() => { void cargar(); }, []);
 
   const exportarCSV = () => {
     if (!reporte) return;
@@ -183,12 +187,13 @@ export default function Reportes() {
         </div>
         {reporte && reporte.cantidadVentas > 0 && (
           <div className="report-actions no-print">
-            <button className="btn-secondary" onClick={exportarCSV}>📥 Exportar CSV</button>
-            <button className="btn-success" onClick={exportarPDF}>📄 Exportar PDF</button>
+            <button type="button" className="btn-secondary" onClick={exportarCSV}>📥 Exportar CSV</button>
+            <button type="button" className="btn-success" onClick={exportarPDF}>📄 Exportar PDF</button>
           </div>
         )}
       </div>
 
+      {error && <p role="alert">{error}</p>}
       {/* FILTROS */}
       <div className="card no-print" style={{ marginBottom: "20px" }}>
         <div className="card-header">
@@ -196,14 +201,14 @@ export default function Reportes() {
         </div>
         <div style={{ padding: "16px 20px", display: "flex", gap: "16px", alignItems: "flex-end", flexWrap: "wrap" }}>
           <div className="form-field">
-            <label>Fecha inicio</label>
-            <input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+            <label htmlFor="reporte-inicio">Fecha inicio</label>
+            <input id="reporte-inicio" type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} />
           </div>
           <div className="form-field">
-            <label>Fecha fin</label>
-            <input type="date" value={fin} onChange={(e) => setFin(e.target.value)} />
+            <label htmlFor="reporte-fin">Fecha fin</label>
+            <input id="reporte-fin" type="date" value={fin} onChange={(e) => setFin(e.target.value)} />
           </div>
-          <button className="btn-primary" onClick={cargar} disabled={loading}>
+          <button type="button" className="btn-primary" onClick={() => void cargar()} disabled={loading}>
             {loading ? "Cargando..." : "Generar reporte"}
           </button>
         </div>
@@ -302,7 +307,7 @@ export default function Reportes() {
                     {reporte.productosMasVendidos.map((p, i) => (
                       <tr key={p.nombreProducto}>
                         <td>
-                          <span className={`badge ${i === 0 ? "badge-danger" : i === 1 ? "badge-warning" : "badge-success"}`}>
+                          <span className={`badge ${["badge-danger", "badge-warning"][i] ?? "badge-success"}`}>
                             {i + 1}
                           </span>
                         </td>

@@ -1,8 +1,7 @@
 import { NavLink } from "react-router-dom";
 
 interface Props {
-  open?: boolean;
-  onNavigate?: () => void;
+  readonly onNavigate?: () => void;
 }
 
 export default function Sidebar({ onNavigate }: Props) {

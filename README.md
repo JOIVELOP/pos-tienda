@@ -1,6 +1,105 @@
 # POS Tienda
 
+## Seguridad
+
+Consulta [el informe de seguridad](SECURITY-REVIEW.md) para el estado de los
+23 controles revisados, correcciones, limitaciones y comandos de pruebas.
+Los tokens se validan contra el estado y rol actuales del usuario; los
+reembolsos consideran el descuento global y no pueden superar el total
+cobrado; no se permite cancelar ventas con devoluciones registradas.
+Estas correcciones no requieren migracion SQL. Despliega backend y frontend
+juntos para mostrar el importe reembolsable actualizado.
+
+## Desarrollo local sin MySQL ni Docker
+
+El perfil `dev-h2` permite probar el backend con Java 17 y H2 en memoria, sin
+instalar un servidor de base de datos. Maven necesita descargar dependencias
+mediante el registro autorizado en el equipo. No es un perfil de produccion ni
+una certificacion de compatibilidad con MySQL.
+
+Desde la raiz del proyecto, en **CMD**:
+
+```bat
+cd pos.tienda
+set /p "POS_LOCAL_ADMIN_PASSWORD=Elige una clave local de al menos 12 caracteres: "
+mvnw.cmd -Pdev-h2 spring-boot:run -Dspring-boot.run.profiles=dev-h2
+```
+
+La entrada de `set /p` es visible en la terminal. No uses una clave corporativa
+ni una de produccion. La variable solo afecta a esa terminal y sus procesos;
+no guardes contrasenas en el repositorio. Si la clave falta o tiene menos de
+12 caracteres, el backend no arranca.
+
+En otra terminal, desde la raiz:
+
+```bat
+cd frontend
+set "VITE_API_URL=http://127.0.0.1:8080/api"
+npm run dev -- --host 127.0.0.1
+```
+
+Abre `http://127.0.0.1:5173` e inicia sesion con **`admin.local`** y la clave
+que elegiste. El backend escucha solo en `127.0.0.1:8080`; el frontend utiliza
+`http://localhost:8080/api` por defecto. Si tienes `VITE_API_URL` configurada,
+ajustala a `http://127.0.0.1:8080/api` y reinicia Vite. El perfil permite CORS
+desde localhost y 127.0.0.1 en el puerto 5173.
+
+Se crea solo el administrador; puedes dar de alta productos y demas datos
+desde la aplicacion. **Al detener el backend se pierde toda la base local**;
+al reiniciarlo se crea de nuevo y hay que iniciar sesion otra vez. Para probar
+offline entre reinicios, usa un perfil de navegador de pruebas sin operaciones
+pendientes: el diario del navegador no se elimina al reiniciar H2.
+
+Se requieren tanto `-Pdev-h2` (dependencia Maven de H2) como
+`-Dspring-boot.run.profiles=dev-h2` (configuracion Spring). Sin activarlos, no
+se cambia la configuracion normal de MySQL ni se crea este administrador.
+No ejecutes las migraciones manuales de MySQL contra H2.
+
+## Calidad y analisis Sonar
+
+Analiza codigo propio; no edites dependencias para corregir observaciones de
+Sonar. `.vscode\settings.json` excluye `node_modules`, `dist` y `target` del
+analisis independiente de SonarQube for IDE. Si se usa modo conectado,
+configura esas mismas exclusiones en el proyecto SonarQube/SonarCloud, que
+puede controlar el alcance desde el servidor. Los avisos en copias de
+`flatted.php` o `flatted.py` dentro de dependencias deben resolverse por alcance,
+no modificando los paquetes instalados.
+
+Desde la raiz, con las herramientas autorizadas del equipo:
+
+```bat
+npm --prefix frontend run lint
+npm --prefix frontend run build
+mvn -f pos.tienda\pom.xml test
+```
+
+Para validar persistencia, rollback, concurrencia y orden de la cola offline,
+usa `/tests/offline.html` con Vite en un perfil de navegador nuevo y aislado,
+sin sesion ni datos del negocio. La sincronizacion conserva el envio secuencial:
+espera confirmacion y escritura local antes de enviar la siguiente operacion,
+incluido el cierre. No debe convertirse en `Promise.all` para eliminar avisos
+de `await` dentro de bucles.
+
+La preferencia de movimiento reducido desactiva animaciones y transiciones
+sin ocultar los indicadores de carga. El ancho del ticket sigue siendo de
+80 mm; el tamano de pagina se selecciona en el controlador de la impresora,
+ya que CSS no permite `size: 80mm auto`.
+
+Vuelve a ejecutar el analisis de Sonar en el IDE despues de los cambios; ni un
+build ni ESLint certifican por si solos que todas sus reglas esten resueltas.
+El hotspot de CSRF requiere revision humana del modelo de autenticacion,
+no activar/desactivar la proteccion solo para quitar el aviso.
+
 ## Caja, compras y devoluciones
+
+La vista **Ventas** muestra debajo de la caja las ultimas 10 ventas confirmadas
+por el servidor, ordenadas por fecha e ID descendentes. Incluye folio, fecha,
+cliente, vendedor, detalle desplegable de articulos, pago, total y estado.
+Se actualiza al cobrar, sincronizar o pulsar **Actualizar**. Las operaciones
+offline pendientes no aparecen hasta recibir confirmacion del servidor.
+Administradores y encargados pueden pulsar **Devolver** en ventas completadas:
+se abre Devoluciones con el folio precargado para buscar la venta y revisar sus
+devoluciones previas antes de autorizar otra.
 
 Los módulos operativos agregados están disponibles para usuarios autenticados:
 

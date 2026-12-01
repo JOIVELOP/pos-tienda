@@ -26,7 +26,7 @@ public class MovimientoCaja {
     private BigDecimal monto;
 
     @Column(nullable = false)
-    private LocalDateTime fecha = LocalDateTime.now();
+    private LocalDateTime fecha = LocalDateTime.now(java.time.ZoneId.systemDefault());
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "id_turno", nullable = false)

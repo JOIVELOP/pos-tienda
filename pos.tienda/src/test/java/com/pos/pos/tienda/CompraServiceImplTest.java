@@ -84,10 +84,8 @@ class CompraServiceImplTest {
         });
         when(recepcionRepository.save(any(RecepcionCompra.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(compraRepository.save(any(Compra.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(recepcionRepository.findByCompraIdOrderByFechaAsc(9L)).thenAnswer(invocation -> {
-            List<RecepcionCompra> receipts = new ArrayList<>();
-            return receipts;
-        });
+        when(recepcionRepository.findByCompraIdOrderByFechaAsc(9L))
+                .thenAnswer(invocation -> new ArrayList<>());
         CompraDTO.RecepcionRequest request = new CompraDTO.RecepcionRequest();
         CompraDTO.LineaRecepcionRequest received = new CompraDTO.LineaRecepcionRequest();
         received.setIdLineaCompra(12L);
@@ -107,6 +105,37 @@ class CompraServiceImplTest {
         assertEquals(3, receiptCaptor.getValue().getLineas().get(0).getCantidadBuena());
         assertEquals(1, receiptCaptor.getValue().getLineas().get(0).getCantidadDanada());
         verify(productoRepository).save(producto);
+    }
+
+    @Test
+    void fullyDamagedReceiptCompletesOrderWithoutIncreasingStockAndKeepsTrimmedObservation() {
+        when(compraRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(compra));
+        when(usuarioRepository.findByUsername("encargado")).thenReturn(Optional.of(usuario));
+        when(productoRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(producto));
+        when(recepcionRepository.saveAndFlush(any(RecepcionCompra.class))).thenAnswer(invocation -> {
+            RecepcionCompra recepcion = invocation.getArgument(0);
+            recepcion.setId(16L);
+            return recepcion;
+        });
+        CompraDTO.LineaRecepcionRequest received = new CompraDTO.LineaRecepcionRequest();
+        received.setIdLineaCompra(12L);
+        received.setCantidadBuena(0);
+        received.setCantidadDanada(10);
+        received.setCostoUnitario(new BigDecimal("5.25"));
+        received.setObservacion("  Empaque dañado  ");
+        CompraDTO.RecepcionRequest request = new CompraDTO.RecepcionRequest();
+        request.setLineas(List.of(received));
+
+        CompraDTO result = service.recibir(9L, request, "encargado");
+
+        assertEquals("RECIBIDA", result.getEstado());
+        assertEquals(10, linea.getCantidadRecibida());
+        assertEquals(5, producto.getStock());
+        assertEquals(new BigDecimal("5.25"), producto.getPrecioCompra());
+        ArgumentCaptor<RecepcionCompra> captor = ArgumentCaptor.forClass(RecepcionCompra.class);
+        verify(recepcionRepository).save(captor.capture());
+        assertEquals("REC-0000000016", captor.getValue().getFolio());
+        assertEquals("Empaque dañado", captor.getValue().getLineas().get(0).getObservacion());
     }
 
     @Test

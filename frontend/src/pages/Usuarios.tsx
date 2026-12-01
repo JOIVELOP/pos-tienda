@@ -1,5 +1,7 @@
     import { useEffect, useState } from "react";
+    import { isAxiosError } from "axios";
     import Layout from "../layout/Layout";
+    import Modal from "../components/Modal";
     import api from "../api/axios";
     import "../styles/management.css";
 
@@ -23,6 +25,24 @@
     activo: true,
     };
 
+    function mensajeError(error: unknown): string {
+        if (isAxiosError<unknown>(error)) {
+            if (error.code === "ECONNABORTED") {
+                return "El servidor tardó demasiado en responder. Actualiza la lista antes de reintentar para comprobar si se guardó.";
+            }
+            if (!error.response) return "No se pudo contactar al servidor. Revisa la conexión y la URL del backend.";
+            if (error.response.status === 401) return "La sesión no es válida. Inicia sesión de nuevo.";
+            if (error.response.status === 403) return "No tienes autorización. Se requiere una cuenta activa con rol ADMINISTRADOR.";
+            if (error.response.status === 400 && typeof error.response.data === "object" && error.response.data !== null) {
+                const mensajes = Object.values(error.response.data)
+                    .filter((value): value is string => typeof value === "string");
+                if (mensajes.length) return mensajes.join(" ");
+            }
+            return `La operación falló (HTTP ${error.response.status}). Revisa el registro del backend para conocer la causa.`;
+        }
+        return "No se pudo completar la operación. Revisa la consola y el registro del backend.";
+    }
+
     export default function Usuarios() {
 
     const [usuarios, setUsuarios] = useState<Usuario[]>([]);
@@ -33,6 +53,7 @@
     const [confirmar, setConfirmar] = useState(false);
     const [confirmarEliminar, setConfirmarEliminar] = useState<number | null>(null);
     const [loading, setLoading] = useState(false);
+    const [errorOperacion, setErrorOperacion] = useState("");
 
     // ✅ TOAST
     const [toast, setToast] = useState<string | null>(null);
@@ -49,32 +70,28 @@
         setTimeout(() => setToast(null), 2000);
     };
 
-    const cargar = () =>
-        api.get("/usuarios").then((r) => setUsuarios(r.data));
-
-    useEffect(() => {
-        cargar();
-    }, []);
-
-    useEffect(() => {
-        const handleEsc = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-            setModal(false);
-            setConfirmar(false);
-            setConfirmarEliminar(null);
+    const cargar = async () => {
+        try {
+            const response = await api.get<Usuario[]>("/usuarios");
+            setUsuarios(response.data);
+        } catch (error) {
+            setErrorOperacion(`No se pudo actualizar la lista. ${mensajeError(error)}`);
         }
-        };
-        window.addEventListener("keydown", handleEsc);
-        return () => window.removeEventListener("keydown", handleEsc);
+    };
+
+    useEffect(() => {
+        void cargar();
     }, []);
 
     const abrirNuevo = () => {
+        setErrorOperacion("");
         setForm(EMPTY);
         setEditando(false);
         setModal(true);
     };
 
     const abrirEditar = (u: Usuario) => {
+        setErrorOperacion("");
         setForm({ ...u, password: "" });
         setEditando(true);
         setModal(true);
@@ -129,12 +146,44 @@
         };
 
     const eliminar = (id: number) => {
+        setErrorOperacion("");
         setConfirmarEliminar(id);
     };
 
     const eliminarDatos = async () => {
         if (!confirmarEliminar) return;
         await api.delete(`/usuarios/${confirmarEliminar}`);
+    };
+
+    const confirmarGuardado = async () => {
+        setLoading(true);
+        setErrorOperacion("");
+        try {
+            await guardarDatos();
+            showToast(editando ? "Usuario actualizado correctamente" : "Usuario agregado correctamente");
+            setConfirmar(false);
+            setModal(false);
+            await cargar();
+        } catch (error) {
+            setErrorOperacion(mensajeError(error));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const confirmarBorrado = async () => {
+        setLoading(true);
+        setErrorOperacion("");
+        try {
+            await eliminarDatos();
+            showToast("🗑️ Usuario eliminado");
+            setConfirmarEliminar(null);
+            await cargar();
+        } catch (error) {
+            setErrorOperacion(mensajeError(error));
+        } finally {
+            setLoading(false);
+        }
     };
 
     const rolColor: Record<string, string> = {
@@ -151,10 +200,20 @@
             <p className="page-sub">Gestiona los accesos al sistema</p>
         </div>
 
+        {errorOperacion && !modal && !confirmar && !confirmarEliminar && (
+            <div className="card" role="alert" style={{ padding: 16, color: "#b91c1c" }}>
+                {errorOperacion}
+                <button type="button" className="btn-secondary" onClick={() => {
+                    setErrorOperacion("");
+                    void cargar();
+                }}>Actualizar lista</button>
+            </div>
+        )}
+
         <div className="card">
             <div className="card-header" style={{ display: "flex", justifyContent: "space-between" }}>
             <h3 className="card-title">Lista de usuarios</h3>
-            <button className="btn-primary" onClick={abrirNuevo}>
+            <button type="button" className="btn-primary" onClick={abrirNuevo}>
                 + Nuevo usuario
             </button>
             </div>
@@ -195,11 +254,11 @@
 
                     <td>
                     <div style={{ display: "flex", gap: 6 }}>
-                        <button className="btn-sm" onClick={() => abrirEditar(u)}>
+                        <button type="button" className="btn-sm" onClick={() => abrirEditar(u)}>
                         Editar
                         </button>
 
-                        <button className="btn-sm btn-danger" onClick={() => eliminar(u.id)}>
+                        <button type="button" className="btn-sm btn-danger" onClick={() => eliminar(u.id)}>
                         Eliminar
                         </button>
                     </div>
@@ -212,44 +271,44 @@
 
         {/* MODAL FORM */}
         {modal && (
-            <div className="modal-overlay" onClick={() => setModal(false)}>
-            <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <Modal label={editando ? "Editar usuario" : "Nuevo usuario"} onClose={() => setModal(false)}>
 
                 <div className="modal-header">
                 <h3>{editando ? "Editar usuario" : "Nuevo usuario"}</h3>
-                <button className="modal-close" onClick={() => setModal(false)}>✕</button>
+                <button type="button" aria-label="Cerrar" className="modal-close" onClick={() => setModal(false)}>✕</button>
                 </div>
 
                 <div className="modal-body">
+                {errorOperacion && <p role="alert">{errorOperacion}</p>}
                 <div className="form-grid">
 
                     <div className="form-field">
-                    <label>Nombre *</label>
-                    <input value={form.nombre}
+                    <label htmlFor="usuario-nombre">Nombre *</label>
+                    <input id="usuario-nombre" value={form.nombre}
                         onChange={(e) => setForm({ ...form, nombre: e.target.value })}
                         className={errors.nombre ? "input-error" : ""} />
                     {errors.nombre && <span className="error">{errors.nombre}</span>}
                     </div>
 
                     <div className="form-field">
-                    <label>Apellido *</label>
-                    <input value={form.apellido}
+                    <label htmlFor="usuario-apellido">Apellido *</label>
+                    <input id="usuario-apellido" value={form.apellido}
                         onChange={(e) => setForm({ ...form, apellido: e.target.value })}
                         className={errors.apellido ? "input-error" : ""} />
                     {errors.apellido && <span className="error">{errors.apellido}</span>}
                     </div>
 
                     <div className="form-field">
-                    <label>Username *</label>
-                    <input value={form.username}
+                    <label htmlFor="usuario-username">Username *</label>
+                    <input id="usuario-username" value={form.username}
                         onChange={(e) => setForm({ ...form, username: e.target.value })}
                         className={errors.username ? "input-error" : ""} />
                     {errors.username && <span className="error">{errors.username}</span>}
                     </div>
 
                     <div className="form-field">
-                    <label>Contraseña *</label>
-                    <input type="password"
+                    <label htmlFor="usuario-password">Contraseña *</label>
+                    <input id="usuario-password" type="password"
                         value={form.password}
                         onChange={(e) => setForm({ ...form, password: e.target.value })}
                         className={errors.password ? "input-error" : ""} />
@@ -257,8 +316,8 @@
                     </div>
 
                     <div className="form-field">
-                    <label>Rol</label>
-                    <select value={form.rol}
+                    <label htmlFor="usuario-rol">Rol</label>
+                    <select id="usuario-rol" value={form.rol}
                         onChange={(e) => setForm({ ...form, rol: e.target.value })}>
                         <option>ADMINISTRADOR</option>
                         <option>EMPLEADO</option>
@@ -270,25 +329,24 @@
                 </div>
 
                 <div className="modal-footer">
-                <button className="btn-secondary" onClick={() => setModal(false)}>
+                <button type="button" className="btn-secondary" onClick={() => setModal(false)}>
                     Cancelar
                 </button>
 
-                <button className="btn-primary" onClick={guardar}>
+                <button type="button" className="btn-primary" onClick={guardar}>
                     Guardar
                 </button>
                 </div>
-            </div>
-            </div>
+            </Modal>
         )}
 
         {/* CONFIRMAR GUARDAR */}
         {confirmar && (
-            <div className="modal-overlay">
-            <div className="modal small">
+            <Modal label="Confirmar guardado del usuario" className="modal small" onClose={() => setConfirmar(false)}>
 
                 {!loading ? (
                 <>
+                {errorOperacion && <p role="alert" style={{ padding: 16, color: "#b91c1c" }}>{errorOperacion}</p>}
     
                 <h3>
                 {editando
@@ -299,6 +357,7 @@
 
                 <div className="modal-footer">
                 <button
+                    type="button"
                     className="btn-secondary"
                     onClick={() => setConfirmar(false)}
                 >
@@ -306,24 +365,9 @@
                 </button>
 
                 <button
+                    type="button"
                     className="btn-primary"
-                    onClick={async () => {
-                    setLoading(true);
-
-                    await new Promise(r => setTimeout(r, 1200));
-                    await guardarDatos();
-
-                    showToast(
-                        editando
-                        ? "Usuario actualizado correctamente"
-                        : "Usuario agregado correctamente"
-                    );
-
-                    setLoading(false);
-                    setConfirmar(false);
-                    setModal(false);
-                    cargar();
-                    }}
+                    onClick={() => void confirmarGuardado()}
                 >
                     Guardar
                 </button>
@@ -336,20 +380,21 @@
                 </div>
                 )}
 
-            </div>
-            </div>
+            </Modal>
         )}
 
     {/* CONFIRMAR ELIMINAR */}
     {confirmarEliminar && (
-    <div className="modal-overlay">
-        <div className="modal small">
+    <Modal label="Eliminar usuario" className="modal small" onClose={() => setConfirmarEliminar(null)}>
 
         {!loading ? (
             <>
+            {errorOperacion && <p role="alert" style={{ padding: 16, color: "#b91c1c" }}>{errorOperacion}</p>}
             <div className="modal-header">
                 <h3>Eliminar usuario</h3>
                 <button
+                type="button"
+                aria-label="Cerrar"
                 className="modal-close"
                 onClick={() => setConfirmarEliminar(null)}
                 >
@@ -361,17 +406,18 @@
         <div>
             <div className="form-field text-center">
                 
-                <label>¿Deseas eliminar este usuario?</label>
+                <p>¿Deseas eliminar este usuario?</p>
            
-                <label className="danger-text">
+                <p className="danger-text">
                 Esta acción no se puede deshacer
-                </label>
+                </p>
                 
             </div>
             </div>
 
             <div className="modal-footer">
                 <button
+                type="button"
                 className="btn-secondary"
                 onClick={() => setConfirmarEliminar(null)}
                 >
@@ -379,20 +425,10 @@
                 </button>
 
                 <button
+                type="button"
                 className="btn-primary"
                 style={{ background: "#ef4444" }}
-                onClick={async () => {
-                    setLoading(true);
-                    await new Promise(r => setTimeout(r, 1000));
-
-                    await eliminarDatos();
-
-                    showToast("🗑️ Usuario eliminado");
-
-                    setLoading(false);
-                    setConfirmarEliminar(null);
-                    cargar();
-                }}
+                onClick={() => void confirmarBorrado()}
                 >
                 🗑️ Eliminar
                 </button>
@@ -405,8 +441,7 @@
             </div>
         )}
 
-        </div>
-    </div>
+    </Modal>
     )}
 
         {/* TOAST */}

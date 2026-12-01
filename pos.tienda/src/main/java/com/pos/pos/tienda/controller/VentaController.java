@@ -36,6 +36,11 @@ public class VentaController {
         return ResponseEntity.ok(ventaService.findById(id));
     }
 
+    @GetMapping("/recientes")
+    public ResponseEntity<List<VentaDTO>> findRecent() {
+        return ResponseEntity.ok(ventaService.findRecent());
+    }
+
     @GetMapping("/folio/{folio}")
     public ResponseEntity<VentaDTO> findByFolio(@PathVariable String folio) {
         return ResponseEntity.ok(ventaService.findByFolio(folio));

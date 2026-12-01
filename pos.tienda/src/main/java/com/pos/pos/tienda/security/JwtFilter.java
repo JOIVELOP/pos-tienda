@@ -1,5 +1,6 @@
 package com.pos.pos.tienda.security;
 
+import com.pos.pos.tienda.repository.UsuarioRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,9 +20,11 @@ public class JwtFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(JwtFilter.class);
 
     private final JwtUtil jwtUtil;
+    private final UsuarioRepository usuarios;
 
-    public JwtFilter(JwtUtil jwtUtil) {
+    public JwtFilter(JwtUtil jwtUtil, UsuarioRepository usuarios) {
         this.jwtUtil = jwtUtil;
+        this.usuarios = usuarios;
     }
 
     @Override
@@ -37,7 +40,15 @@ public class JwtFilter extends OncePerRequestFilter {
 
             if (jwtUtil.isTokenValid(token)) {
                 String username = jwtUtil.extractUsername(token);
-                String rol = jwtUtil.extractRol(token);
+                var usuario = usuarios.findByUsername(username)
+                        .filter(u -> Boolean.TRUE.equals(u.getActivo()));
+                if (usuario.isEmpty()) {
+                    SecurityContextHolder.clearContext();
+                    log.warn("JWT rechazado: cuenta inexistente o inactiva");
+                    response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+                    return;
+                }
+                String rol = usuario.get().getRol().name();
 
                 UsernamePasswordAuthenticationToken auth =
                         new UsernamePasswordAuthenticationToken(

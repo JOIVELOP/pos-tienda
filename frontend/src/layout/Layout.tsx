@@ -4,7 +4,7 @@ import Header from "./Header";
 import PanelOffline from "../offline/PanelOffline";
 
 interface Props {
-  children: ReactNode;
+  readonly children: ReactNode;
 }
 
 export default function Layout({ children }: Props) {
@@ -12,9 +12,10 @@ export default function Layout({ children }: Props) {
 
   return (
     <div className={`layout ${sidebarOpen ? "sidebar-open" : ""}`}>
-      <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
+      <Sidebar onNavigate={() => setSidebarOpen(false)} />
       {sidebarOpen && (
         <button
+          type="button"
           className="sidebar-backdrop"
           aria-label="Cerrar menú"
           onClick={() => setSidebarOpen(false)}

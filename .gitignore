@@ -23,3 +23,10 @@
 hs_err_pid*
 replay_pid*
 application.properties
+
+# Local configuration must not be added to source control.
+.env
+.env.*
+!.env.example
+!.env.*.example
+.idea/

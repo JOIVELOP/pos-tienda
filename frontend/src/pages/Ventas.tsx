@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
   import { Link } from "react-router-dom";
   import Layout from "../layout/Layout";
+  import Modal from "../components/Modal";
   import api from "../api/axios";
   import { AxiosError } from "axios";
   import logo from "../assets/bolsa.png";
@@ -51,6 +52,61 @@ import { useEffect, useRef, useState } from "react";
     valor: number;
   }
 
+  interface VentaReciente extends VentaResponse {
+    nombreCliente: string | null;
+    nombreUsuario: string | null;
+    metodoPago: string;
+    estatus: string;
+  }
+
+  const moneda = (valor: number) =>
+    new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(valor);
+
+  interface RecientesProps {
+    readonly cargando: boolean;
+    readonly error: string;
+    readonly ventas: readonly VentaReciente[];
+    readonly puedeDevolver: boolean;
+  }
+
+  function ListadoVentasRecientes({ cargando, error, ventas, puedeDevolver }: RecientesProps) {
+    if (cargando) return <output className="ventas-recientes-status">Cargando ventas recientes...</output>;
+    if (error) return <div className="ventas-recientes-status ventas-recientes-error" role="alert">{error}</div>;
+    if (ventas.length === 0) return <div className="ventas-recientes-status">Todavía no hay ventas registradas.</div>;
+    return (
+      <div className="ventas-recientes-wrap">
+        <table className="table ventas-recientes-table">
+          <thead><tr>
+            <th scope="col">Folio</th><th scope="col">Fecha</th><th scope="col">Cliente</th>
+            <th scope="col">Vendedor</th><th scope="col">Artículos</th><th scope="col">Pago</th>
+            <th scope="col">Total</th><th scope="col">Estado</th>
+            {puedeDevolver && <th scope="col">Devolución</th>}
+          </tr></thead>
+          <tbody>{ventas.map((venta) => (
+            <tr key={venta.id}>
+              <td><strong className="ventas-recientes-folio">{venta.folio}</strong></td>
+              <td>{new Date(venta.fecha).toLocaleString("es-MX")}</td>
+              <td>{venta.nombreCliente || "Público en general"}</td>
+              <td>{venta.nombreUsuario || "Sin vendedor"}</td>
+              <td><details className="ventas-recientes-items">
+                <summary>{venta.detalles.reduce((cantidad, detalle) => cantidad + detalle.cantidad, 0)} unidad(es)</summary>
+                <ul>{venta.detalles.map((detalle) => (
+                  <li key={detalle.id}>{detalle.cantidad} × {detalle.nombreProducto} · {moneda(detalle.subtotal)}</li>
+                ))}</ul>
+              </details></td>
+              <td>{venta.metodoPago}</td>
+              <td className="ventas-recientes-total">{moneda(venta.total)}</td>
+              <td><span className={`ventas-recientes-state ${venta.estatus === "COMPLETADA" ? "is-completed" : ""}`}>{venta.estatus}</span></td>
+              {puedeDevolver && <td>{venta.estatus === "COMPLETADA" ? (
+                <Link className="btn-secondary" to={`/devoluciones?folio=${encodeURIComponent(venta.folio)}`}>Devolver</Link>
+              ) : <span className="ventas-recientes-note">No disponible</span>}</td>}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    );
+  }
+
   export default function Ventas() {
     const user = JSON.parse(localStorage.getItem("user") || "{}");
     const [clientes, setClientes] = useState<{id: number; nombre: string}[]>([]);
@@ -61,7 +117,7 @@ import { useEffect, useRef, useState } from "react";
     const [metodoPago, setMetodoPago] = useState("EFECTIVO");
     const [efectivo, setEfectivo] = useState(0);
     const [ticketVisible, setTicketVisible] = useState(false);
-    const [ultimaVenta, setUltimaVenta] =useState<VentaResponse | null>(null);
+    const [ultimaVenta, setUltimaVenta] = useState<VentaResponse | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [efectivoVenta, setEfectivoVenta] = useState(0);
     const [turnoAbierto, setTurnoAbierto] = useState(false);
@@ -69,6 +125,40 @@ import { useEffect, useRef, useState } from "react";
     const [modoDiario, setModoDiario] = useState(false);
     const [procesando, setProcesando] = useState(false);
     const cobrando = useRef(false);
+    const [ventasRecientes, setVentasRecientes] = useState<VentaReciente[]>([]);
+    const [cargandoRecientes, setCargandoRecientes] = useState(true);
+    const [errorRecientes, setErrorRecientes] = useState("");
+    const solicitudRecientes = useRef(0);
+    const puedeDevolver = ["ADMINISTRADOR", "ENCARGADO"].includes(user.rol);
+
+    const cargarRecientes = useCallback(async () => {
+      const solicitud = ++solicitudRecientes.current;
+      setCargandoRecientes(true);
+      setErrorRecientes("");
+      try {
+        const response = await api.get<VentaReciente[]>("/ventas/recientes");
+        if (solicitud === solicitudRecientes.current) setVentasRecientes(response.data);
+      } catch {
+        if (solicitud === solicitudRecientes.current) {
+          setVentasRecientes([]);
+          setErrorRecientes("No se pudieron consultar las ventas recientes. Revisa la conexión con el servidor y vuelve a intentar.");
+        }
+      } finally {
+        if (solicitud === solicitudRecientes.current) setCargandoRecientes(false);
+      }
+    }, []);
+
+    useEffect(() => {
+      void cargarRecientes();
+      const actualizar = () => { void cargarRecientes(); };
+      window.addEventListener("online", actualizar);
+      window.addEventListener("diario", actualizar);
+      return () => {
+        window.removeEventListener("online", actualizar);
+        window.removeEventListener("diario", actualizar);
+        solicitudRecientes.current++;
+      };
+    }, [cargarRecientes]);
 
     useEffect(() => {
       const cargar = async () => {
@@ -117,20 +207,6 @@ import { useEffect, useRef, useState } from "react";
     }, []);
 
     
-    // ✅ ESC para cerrar modales
-    useEffect(() => {
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-          setTicketVisible(false);
-          setErrorMsg(null);
-        }
-      };
-
-      window.addEventListener("keydown", handleKeyDown);
-      return () =>
-        window.removeEventListener("keydown", handleKeyDown);
-    }, []);
-
     const filtrados = productos.filter(
       (p) =>
         p.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -185,7 +261,7 @@ import { useEffect, useRef, useState } from "react";
       );
       if (!item) return;
 
-      if (isNaN(cantidad)) return;
+      if (Number.isNaN(cantidad)) return;
 
       if (cantidad > item.producto.stock) {
         setErrorMsg(
@@ -307,6 +383,7 @@ import { useEffect, useRef, useState } from "react";
         const res = await api.post("/ventas", dto);
 
         setUltimaVenta(res.data);
+        void cargarRecientes();
 
         // ✅ alerta stock agotado
         res.data.detalles.forEach(
@@ -380,6 +457,7 @@ import { useEffect, useRef, useState } from "react";
 
               <div className="card-header ventas-products-header">
                 <input
+                  aria-label="Buscar producto"
                   className="search-input ventas-search"
                   placeholder="Buscar producto..."
                   value={busqueda}
@@ -446,13 +524,14 @@ import { useEffect, useRef, useState } from "react";
                     <div className="carrito-item-controles">
                       <button className="qty-btn" type="button" onClick={() => cambiarCantidad(item.producto.id, item.cantidad - 1)}>−</button>
                       <input
+                        aria-label={`Cantidad de ${item.producto.nombre}`}
                         type="number"
                         className="qty-input"
                         value={item.cantidad}
                         min={1}
                         max={item.producto.stock}
                         onChange={(e) => cambiarCantidad(item.producto.id, Number(e.target.value))}
-                      />
+                      />{" "}
                       <button className="qty-btn" type="button" onClick={() => cambiarCantidad(item.producto.id, item.cantidad + 1)}>+</button>
                     </div>
 
@@ -470,8 +549,8 @@ import { useEffect, useRef, useState } from "react";
                 </div>
 
                 <div className="form-field">
-                  <label>Método de pago</label>
-                  <select disabled={modoDiario} value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)}>
+                  <label htmlFor="venta-metodo">Método de pago</label>
+                  <select id="venta-metodo" disabled={modoDiario} value={metodoPago} onChange={(e) => setMetodoPago(e.target.value)}>
                     <option value="EFECTIVO">Efectivo</option>
                     <option value="TARJETA">Tarjeta</option>
                     <option value="TRANSFERENCIA">Transferencia</option>
@@ -479,8 +558,8 @@ import { useEffect, useRef, useState } from "react";
                 </div>
 
                 <div className="form-field">
-                  <label>Cliente</label>
-                  <select value={idCliente || ""} onChange={(e) => setIdCliente(e.target.value ? +e.target.value : null)}>
+                  <label htmlFor="venta-cliente">Cliente</label>
+                  <select id="venta-cliente" value={idCliente || ""} onChange={(e) => setIdCliente(e.target.value ? +e.target.value : null)}>
                     <option value="">Público en general</option>
                     {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                   </select>
@@ -488,8 +567,9 @@ import { useEffect, useRef, useState } from "react";
 
                 {metodoPago === "EFECTIVO" && (
                   <div className="form-field">
-                    <label>Efectivo recibido</label>
+                    <label htmlFor="venta-efectivo">Efectivo recibido</label>
                     <input
+                      id="venta-efectivo"
                       type="number"
                       value={efectivo}
                       onChange={(e) => setEfectivo(Number(e.target.value))}
@@ -500,9 +580,10 @@ import { useEffect, useRef, useState } from "react";
                 )}
 
                 <button
+                  type="button"
                   className="btn-primary ventas-cobrar"
                   disabled={procesando || !turnoAbierto || carrito.length === 0 || total <= 0 || (metodoPago === "EFECTIVO" && efectivo < total)}
-                  onClick={procesarVenta}
+                  onClick={() => void procesarVenta()}
                 >
                   Cobrar ${total.toFixed(2)}
                 </button>
@@ -512,10 +593,22 @@ import { useEffect, useRef, useState } from "react";
 
         </div>
 
+        <section className="card ventas-recientes" aria-labelledby="ventas-recientes-title">
+          <div className="card-header">
+            <div>
+              <h3 className="card-title" id="ventas-recientes-title">Últimas 10 ventas</h3>
+              <p className="ventas-recientes-note">Consulta el folio y los artículos para identificar una devolución. Solo incluye ventas confirmadas por el servidor.</p>
+            </div>
+            <button type="button" className="btn-secondary" disabled={cargandoRecientes}
+              onClick={() => void cargarRecientes()}>Actualizar</button>
+          </div>
+          <ListadoVentasRecientes cargando={cargandoRecientes} error={errorRecientes}
+            ventas={ventasRecientes} puedeDevolver={puedeDevolver} />
+        </section>
+
         {/* ERROR */}
         {errorMsg && (
-  <div className="modal-overlay">
-    <div className="ticket">
+  <Modal label="Atención" className="ticket" onClose={() => setErrorMsg(null)}>
 
       <div className="ticket-header">
         <h2 style={{ color: "#dc2626" }}>⚠️ Atención</h2>
@@ -528,6 +621,7 @@ import { useEffect, useRef, useState } from "react";
       </p>
 
       <button
+        type="button"
         className="btn-primary"
         style={{ width: "100%" }}
         onClick={() => setErrorMsg(null)}
@@ -535,14 +629,12 @@ import { useEffect, useRef, useState } from "react";
         Aceptar
       </button>
 
-    </div>
-  </div>
+  </Modal>
 )}
 
         {/* TICKET */}
 {ticketVisible && ultimaVenta && (
-  <div className="modal-overlay">
-    <div className="ticket">
+  <Modal label={`Ticket ${ultimaVenta.folio}`} className="ticket" onClose={() => setTicketVisible(false)}>
 
         <div className="ticket-header">
           <img src={logo} alt="Tienda" 
@@ -639,6 +731,7 @@ import { useEffect, useRef, useState } from "react";
       <div style={{ display: "flex", gap: "10px", marginTop: "16px" }}>
 
       <button
+        type="button"
         className="btn-secondary no-print"
         onClick={() => window.print()}
       >
@@ -647,6 +740,7 @@ import { useEffect, useRef, useState } from "react";
 
 
         <button
+          type="button"
           className="btn-primary no-print "
           style={{ flex: 2 }}
           onClick={() => setTicketVisible(false)}
@@ -655,8 +749,7 @@ import { useEffect, useRef, useState } from "react";
         </button>
       </div>
 
-    </div>
-  </div>
+  </Modal>
 )}
       </Layout>
     );
